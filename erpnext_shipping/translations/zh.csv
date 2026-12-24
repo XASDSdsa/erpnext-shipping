@@ -317,3 +317,4 @@ SF cancellation was confirmed. You may now retry the replacement if needed.,顺�
 SF has not explicitly confirmed cancellation. The Shipment remains unchanged.,顺丰尚未明确确认取消，运单及本地单据保持不变。
 Tools,工具
 Create SF Shipment,创建顺丰运单
+No local match for this postcode. Fill in the province and city by hand.,本地邮编表里没有这个邮编，请手工填写省/州和城市。

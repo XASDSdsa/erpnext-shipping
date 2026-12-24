@@ -30,11 +30,10 @@ from erpnext_shipping.sf_international.client import (
 	poll_label,
 	query_case_orders,
 	query_order,
-	query_postcode,
 	query_route,
-	region_cascade,
 	start_print,
 )
+from erpnext_shipping.sf_international.postcodes import query_postcode, region_names
 
 SF_PROVIDER = "SF International"
 MANUAL_PROVIDER = "其他物流（手工登记）"
@@ -1291,7 +1290,7 @@ def list_sf_regions(country_code, region_one_name=None):
 	frappe.has_permission("Shipment", "read", throw=True)
 	if not country_code:
 		return []
-	return [{"name": name} for name in region_cascade(country_code, region_one_name or "")]
+	return [{"name": name} for name in region_names(country_code, region_one_name or "")]
 
 
 @frappe.whitelist()
