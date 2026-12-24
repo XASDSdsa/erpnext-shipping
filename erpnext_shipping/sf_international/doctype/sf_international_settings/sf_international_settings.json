@@ -28,8 +28,15 @@
   "freight_supplier",
   "section_sender",
   "sender_company",
-  "column_break_sender",
+  "sender_contact",
+  "sender_phone",
   "sender_email",
+  "column_break_sender",
+  "sender_province",
+  "sender_city",
+  "sender_county",
+  "sender_post_code",
+  "sender_address",
   "section_products",
   "products",
   "section_legacy",
@@ -166,7 +173,8 @@
   {
    "fieldname": "section_sender",
    "fieldtype": "Section Break",
-   "label": "Sender Defaults"
+   "label": "Sender Defaults",
+   "description": "Every SF order uses this sender. Fill it in English. Leave the address empty to use the pickup or warehouse address instead."
   },
   {
    "description": "Preset SF sender company (jCompany) on the shipment form.",
@@ -175,14 +183,50 @@
    "label": "Sender Company"
   },
   {
-   "fieldname": "column_break_sender",
-   "fieldtype": "Column Break"
+   "fieldname": "sender_contact",
+   "fieldtype": "Data",
+   "label": "Sender Contact"
+  },
+  {
+   "fieldname": "sender_phone",
+   "fieldtype": "Data",
+   "label": "Sender Phone"
   },
   {
    "description": "Preset SF sender email (jEmail) on the shipment form.",
    "fieldname": "sender_email",
    "fieldtype": "Data",
    "label": "Sender Email"
+  },
+  {
+   "fieldname": "column_break_sender",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sender_province",
+   "fieldtype": "Data",
+   "label": "Sender Province"
+  },
+  {
+   "fieldname": "sender_city",
+   "fieldtype": "Data",
+   "label": "Sender City"
+  },
+  {
+   "fieldname": "sender_county",
+   "fieldtype": "Data",
+   "label": "Sender District"
+  },
+  {
+   "fieldname": "sender_post_code",
+   "fieldtype": "Data",
+   "label": "Sender Postcode"
+  },
+  {
+   "fieldname": "sender_address",
+   "fieldtype": "Data",
+   "label": "Sender Address",
+   "description": "Street and number, up to 60 characters."
   },
   {
    "description": "IUOP/IECS numeric product codes. The booking dialog shows names only.",
@@ -274,7 +318,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-24 08:30:00.000000",
+ "modified": "2026-12-24 09:30:00.000000",
  "modified_by": "Administrator",
  "module": "SF International",
  "name": "SF International Settings",

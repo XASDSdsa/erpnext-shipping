@@ -2,9 +2,12 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from erpnext_shipping.sf_international.sf_label_rules import LabelInputError, validate_sf_address
+
 
 class SFInternationalSettings(Document):
 	def validate(self):
+		self.validate_sender()
 		if not self.enabled:
 			return
 		token = ""
@@ -40,6 +43,22 @@ class SFInternationalSettings(Document):
 						code
 					)
 				)
+
+	def validate_sender(self):
+		"""The preset sender replaces the pickup address as a whole, so a half filled one is refused here, not at booking."""
+		place = ("sender_contact", "sender_phone", "sender_province", "sender_city", "sender_county", "sender_post_code", "sender_address")
+		for field in place:
+			self.set(field, str(self.get(field) or "").strip())
+		if not any(self.get(field) for field in place):
+			return
+		optional = ("sender_county", "sender_post_code")
+		missing = [_(self.meta.get_label(field)) for field in place if field not in optional and not self.get(field)]
+		if missing:
+			frappe.throw(_("Please fill {0}").format("、".join(missing)))
+		try:
+			validate_sf_address(self.sender_address, _("Sender Address"))
+		except LabelInputError as exc:
+			frappe.throw(str(exc))
 
 	def on_update(self):
 		frappe.cache().delete_value("sf_international_access_token")

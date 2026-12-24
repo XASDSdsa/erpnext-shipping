@@ -27,6 +27,7 @@ def sync_metadata():
     ensure_custom_fields()
     ensure_create_label_section_labels()
     ensure_sf_shipment_metadata()
+    ensure_optional_pickup_address()
 
 
 def get_custom_fields():
@@ -103,6 +104,21 @@ def ensure_sf_shipment_metadata():
 	if changed:
 		frappe.clear_cache(doctype="Shipment")
 	return {"doctype": "Shipment", "provider": "顺丰国际", "changed": changed}
+
+
+def ensure_optional_pickup_address():
+	"""An SF order can use the sender preset in SF settings instead of an Address; other carriers still need one.
+
+	shipping.validate_phone and shipping.place_sf_order_on_save hold the same rule on the server.
+	"""
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	for prop, value, fieldtype in (
+		("reqd", "0", "Check"),
+		("mandatory_depends_on", 'eval:doc.service_provider !== "顺丰国际"', "Data"),
+	):
+		make_property_setter("Shipment", "pickup_address_name", prop, value, fieldtype, validate_fields_for_doctype=False)
+	frappe.clear_cache(doctype="Shipment")
 
 
 def _all_int_codes(rows) -> bool:

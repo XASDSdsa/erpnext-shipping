@@ -32,6 +32,12 @@ before booking. The provider has no Flow imports and does not modify Agents.
 A booking is sent through one door only and never repeated through the other. **Use Test Environment** uses SF's sandbox
 and its published test keys; anything that needs the Token stops instead of touching real orders.
 
+## Sender
+
+**Sender Defaults** in SF International Settings is the sender of every SF order. It is used whole when its address is filled, and
+the Shipment then needs no pickup address. With an empty address there, the pickup or warehouse Address is used as before.
+Other carriers always need a pickup address.
+
 ## Schema and migration
 
 The three DocTypes keep their original names and `SF International` module:

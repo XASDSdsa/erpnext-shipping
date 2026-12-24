@@ -2,6 +2,7 @@
 # SF International IUOP merchant / IECS web adapter for ERPNext Shipment.
 import json
 import re
+from html import escape
 from decimal import Decimal, InvalidOperation
 
 import frappe
@@ -358,6 +359,13 @@ def _pickup_origin_phone(doc) -> str:
 
 def validate_phone(doc, method=None):
 	if not _is_sf_shipment(doc):
+		if doc.get("service_provider"):
+			if not doc.get("pickup_address_name"):
+				frappe.throw(_("Please fill {0}").format(_("Pickup Address")))
+		else:
+			_require_pickup_address(doc)
+		return
+	if _preset_sender():
 		return
 	if _pickup_origin_phone(doc):
 		return
@@ -859,6 +867,44 @@ def _first_warehouse_address_with_pincode() -> str | None:
 	return None
 
 
+def _preset_sender(settings=None) -> dict:
+	"""The sender saved in SF settings, or nothing when its address is empty. It is used whole, never mixed with an Address."""
+	settings = settings or _settings_or_none()
+
+	def value(field):
+		return str(getattr(settings, f"sender_{field}", None) or "").strip()
+
+	if not settings or not value("address"):
+		return {}
+	phone = _clean_phone(value("phone"))
+	return {
+		"company": value("company"),
+		"contact": value("contact"),
+		"phone": phone,
+		"mobile": phone,
+		"email": value("email"),
+		"country": "CN",
+		"province": value("province"),
+		"city": value("city"),
+		"county": value("county"),
+		"post_code": value("post_code").replace(" ", ""),
+		"address": value("address"),
+		"doorplate": "",
+	}
+
+
+def _preset_sender_text() -> str:
+	sender = _preset_sender()
+	keys = ("contact", "address", "county", "city", "province", "post_code", "phone")
+	return "<br>".join(escape(sender[key]) for key in keys if sender.get(key))
+
+
+def _require_pickup_address(doc):
+	"""The native field is optional only for SF orders sent from the preset sender."""
+	if not doc.get("pickup_address_name") and not _preset_sender():
+		frappe.throw(_("Please fill {0}").format(_("Pickup Address")))
+
+
 def _sender_from_warehouse(doc=None, delivery_notes=None, pickup_address_name=None, pickup_contact=None) -> dict:
 	company = ""
 	warehouse = None
@@ -872,6 +918,13 @@ def _sender_from_warehouse(doc=None, delivery_notes=None, pickup_address_name=No
 		warehouse = warehouse or _warehouse_from_delivery_note(dn)
 	if doc and not company:
 		company = getattr(doc, "pickup_company", None) or getattr(doc, "company", None) or ""
+	preset = _preset_sender()
+	if preset:
+		preset["company"] = preset["company"] or _company_display(company)
+		if warehouse:
+			preset["warehouse"] = warehouse
+		preset["address_name"] = explicit or ""
+		return preset
 	address_name = explicit
 	if not address_name:
 		address_name = _address_for_warehouse(warehouse) if warehouse else None
@@ -1512,7 +1565,7 @@ def _content_from_delivery_note(dn) -> str:
 
 
 def _require_delivery_note_addresses(shipment):
-	if not shipment.pickup_address_name:
+	if not shipment.pickup_address_name and not _preset_sender():
 		frappe.throw(_("Please set a company address on the Delivery Note."))
 	if not shipment.delivery_address_name:
 		frappe.throw(_("Please set a shipping address on the Delivery Note."))
@@ -2811,6 +2864,8 @@ def _ensure_official_fields_from_sf(doc, form=None):
 			from frappe.contacts.doctype.address.address import get_address_display
 
 			doc.pickup_address = get_address_display(address_name) or sender.get("address") or ""
+		elif not doc.pickup_address:
+			doc.pickup_address = _preset_sender_text()
 	elif not doc.pickup_address:
 		from frappe.contacts.doctype.address.address import get_address_display
 
@@ -2978,6 +3033,7 @@ def place_sf_order_on_save(doc, method=None):
 			doc.shipment_id = existing
 			doc.awb_number = existing
 		_ensure_official_fields_from_sf(doc, form)
+		_require_pickup_address(doc)
 		sync_freight_status(doc, method)
 		return
 	if not _is_sf_provider(doc.service_provider) and not _sf_waybill(doc):
@@ -3014,6 +3070,7 @@ def place_sf_order_on_save(doc, method=None):
 	validate_shipment_delivery_notes(doc)
 	_require_submitted_delivery_note(doc)
 	_ensure_official_fields_from_sf(doc, form)
+	_require_pickup_address(doc)
 	_queue_sf_initial_booking(doc, form)
 	sync_freight_status(doc, method)
 

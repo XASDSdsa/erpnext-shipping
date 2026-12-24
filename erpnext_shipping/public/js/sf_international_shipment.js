@@ -1560,7 +1560,7 @@ frappe.ui.form.on("Shipment", {
 					frm.events.sf_col("")
 				)}
 				<div class="sf-subtitle">寄件人</div>
-				<p class="text-muted sf-hint">${__("Sender follows the pickup address. Company name uses SF settings.")}</p>
+				<p class="text-muted sf-hint">${__("Sender comes from SF settings. Without one there, it follows the pickup address.")}</p>
 				${frm.events.sf_party_fields(frm, "j", sender, senderLocked)}
 				<div class="sf-subtitle">收件人</div>
 				${

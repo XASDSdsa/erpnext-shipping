@@ -131,6 +131,12 @@ Sender Province,寄件省州
 Sender City,寄件城市
 Sender Address,寄件地址
 Sender Phone,寄件电话
+Pickup Address,提货地址
+Sender Contact,寄件联系人
+Sender District,寄件区县
+Sender Postcode,寄件邮编
+"Every SF order uses this sender. Fill it in English. Leave the address empty to use the pickup or warehouse address instead.",每一单顺丰都用这里的寄件人。请用英文填写。寄件地址留空时，改用运单的提货地址或仓库地址。
+"Street and number, up to 60 characters.",街道和门牌号，最多 60 个字符。
 Doorplate,门牌号
 Country,国家
 Province,省州
@@ -141,7 +147,7 @@ Address,详细地址
 Mobile,手机
 Country and postcode are required.,请填写国家和邮编。
 Looking up postcode,正在反查邮编
-Sender follows the pickup address. Company name uses SF settings.,寄件随提货地址，公司名称用顺丰设置里的寄件公司。
+Sender comes from SF settings. Without one there, it follows the pickup address.,寄件人用顺丰国际设置里填的；那里没填就用提货地址。
 SF International Receiver,顺丰国际收件
 SF Country,顺丰国家
 SF Province,顺丰省州
