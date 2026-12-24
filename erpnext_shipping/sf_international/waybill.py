@@ -626,15 +626,20 @@ def fail_initial_booking_attempt(
 	payload=None,
 	waybill="",
 	order_id="",
+	refused=False,
 ):
-	"""Retain every carrier response when local completion fails."""
+	"""Retain every carrier response when local completion fails.
+
+	``refused``: SF answered and turned the order down, so nothing exists there. The attempt stays in the
+	history, and the draft is free to be corrected and ordered again.
+	"""
 	if not record:
 		return None
 	error = str(error or "顺丰下单失败，未返回具体原因。")[:2000]
 	values = {
 		"replacement_status": UNCERTAIN_CREATION_STATUS,
 		"is_active": 0,
-		"creation_uncertain": 1,
+		"creation_uncertain": 0 if refused else 1,
 		"creation_error": error,
 		"replacement_feedback": error,
 		"carrier_create_payload": json.dumps(payload or {}, ensure_ascii=False, default=str),
@@ -648,9 +653,9 @@ def fail_initial_booking_attempt(
 		_set_parent(
 			shipment,
 			{
-				"sf_waybill_replacement_status": UNCERTAIN_CREATION_STATUS,
+				"sf_waybill_replacement_status": "" if refused else UNCERTAIN_CREATION_STATUS,
 				"sf_waybill_replacement_note": error,
-				"sf_waybill_pending_record": record.name,
+				"sf_waybill_pending_record": "" if refused else record.name,
 			},
 		)
 		commit = getattr(getattr(frappe, "db", None), "commit", None)

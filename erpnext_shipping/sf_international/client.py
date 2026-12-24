@@ -120,7 +120,8 @@ def create_order(body: dict) -> dict:
 		return payload
 	response = requests.post(
 		f"{IECS_HOST}/sf-express/order/createOrder",
-		json=body,
+		# The merchant backend's name for the size is not known; only the open platform documents one.
+		json={key: value for key, value in body.items() if key != "parcelDimensions"},
 		headers={**headers(extra=True, settings=settings), "Content-Type": "application/json;charset=UTF-8"},
 		timeout=60,
 	)
@@ -465,6 +466,47 @@ def region_cascade(country_code: str, region_one_name: str = "") -> list[str]:
 	if str(payload.get("code")) not in ("200", "0", ""):
 		return []
 	return _region_names(payload)
+
+
+def _order_page_post(path: str, body: dict) -> dict:
+	"""The calls SF's own 单票下单 page makes while it is being filled in. They create nothing."""
+	response = requests.post(
+		f"{IECS_HOST}/sf-express/order/{path}",
+		json=body,
+		headers={**headers(extra=True, settings=get_settings()), "Content-Type": "application/json;charset=UTF-8"},
+		timeout=20,
+	)
+	return _json(response)
+
+
+def us_postcode(post_code: str) -> dict | None:
+	"""State and city of a US postcode, or None. SF's page fills in the state's abbreviation here."""
+	payload = _order_page_post("getCityAndStateByPostCode", {"dcountry": "US", "dpostCode": post_code})
+	data = payload.get("data") or {}
+	if str(payload.get("code")) != "200" or not data.get("dprovince") or not data.get("dcity"):
+		return None
+	return {
+		"country": "US",
+		"province": str(data["dprovince"]).strip(),
+		"city": str(data["dcity"]).strip(),
+		"county": "",
+		"post_code": post_code,
+	}
+
+
+def estimate_price(body: dict) -> dict:
+	"""SF's estimate before booking: {"total", "currency", "fees"}."""
+	data = _business(_order_page_post("calculatePriceV2", body)).get("data") or {}
+	if data.get("totalFee") is None:
+		frappe.throw(_("SF did not give an estimate."))
+	return {
+		"total": data["totalFee"],
+		"currency": data.get("currency") or "CNY",
+		"fees": [
+			{"name": row.get("feeTypeName") or row.get("feeType") or "", "amount": row.get("feeAmt")}
+			for row in data.get("feeList") or []
+		],
+	}
 
 
 def query_postcode(country_code: str, post_code: str) -> list[dict]:

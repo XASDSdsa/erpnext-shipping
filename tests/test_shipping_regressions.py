@@ -89,7 +89,7 @@ def load_shipping():
 	accounting.journal_creation = lambda *args, **kwargs: nullcontext()
 	accounting.register_journal = Mock()
 	for name in (
-		"cancel_order", "create_order", "download_pdf", "get_settings", "is_enabled", "query_order_cancellation",
+		"cancel_order", "create_order", "download_pdf", "estimate_price", "get_settings", "us_postcode", "is_enabled", "query_order_cancellation",
 		"poll_label", "query_case_orders", "query_order", "query_postcode",
 		"query_route", "region_cascade", "start_print",
 	):
@@ -146,19 +146,13 @@ class ShippingRegressions(unittest.TestCase):
 		self.shipping.frappe.enqueue.assert_not_called()
 		self.shipping.create_order.assert_not_called()
 
-	def test_submit_old_unbooked_draft_checks_address_again(self):
+	def test_submit_needs_the_order_first(self):
 		self.doc.shipment_id = self.doc.awb_number = ""
 		self.shipping._ensure_official_fields_from_sf = Mock()
-		for key in ("sender", "receiver"):
-			form = {"sender": {"address": "仓库"}, "receiver": {"address": "街道"}}
-			form[key]["address"] = "街" * 61
-			self.shipping._parse_form_json = Mock(return_value=form)
-			self.shipping._sender_from_warehouse = Mock(return_value=form["sender"])
-			with self.subTest(key=key), self.assertRaisesRegex(ValidationError, "最多 60"):
-				self.shipping.fill_sf_fields_before_submit(self.doc)
+		with self.assertRaisesRegex(ValidationError, "Place the SF order first"):
+			self.shipping.fill_sf_fields_before_submit(self.doc)
 		self.shipping._ensure_official_fields_from_sf.assert_not_called()
-		self.shipping.create_order.assert_not_called()
-		form["receiver"]["address"] = "街" * 60
+		self.doc.shipment_id = self.doc.awb_number = "SF123"
 		self.shipping.fill_sf_fields_before_submit(self.doc)
 		self.shipping._ensure_official_fields_from_sf.assert_called_once_with(self.doc)
 
@@ -381,7 +375,7 @@ class ShippingRegressions(unittest.TestCase):
 		self.assertEqual(doc.updates, [])
 		self.shipping._ensure_official_fields_from_sf.assert_not_called()
 
-	def test_after_insert_defers_new_booking_and_never_calls_carrier_in_hook(self):
+	def test_inserting_a_new_shipment_orders_nothing(self):
 		doc = make_doc(shipment_id="", awb_number="", docstatus=1)
 		self.shipping._is_sf_shipment = Mock(return_value=True)
 		self.shipping.is_enabled = Mock(return_value=True)
@@ -396,9 +390,8 @@ class ShippingRegressions(unittest.TestCase):
 
 		self.shipping.book_sf_order_after_insert(doc)
 
-		self.shipping._queue_sf_initial_booking.assert_called_once_with(
-			doc, {"receiver": {}, "sender": {}}, allow_new_parent=True
-		)
+		self.shipping.validate_shipment_delivery_notes.assert_called_once_with(doc)
+		self.shipping._queue_sf_initial_booking.assert_not_called()
 		self.shipping.create_order.assert_not_called()
 
 	def test_flow_saves_defer_native_queue_until_local_checks_finish(self):
@@ -1035,13 +1028,12 @@ class ShippingRegressions(unittest.TestCase):
 				form = self.shipping.get_booking_options(self.doc.name)["form"]
 				self.assertEqual((form["product_code"], form["product_name"]), expected)
 
-	def test_unbooked_form_keeps_current_customs_preset_rule(self):
-		for saved in ({}, {"declared_value": 100, "declared_currency": "EUR"}):
+	def test_unbooked_draft_keeps_what_the_user_saved(self):
+		for saved, declared in (({}, (25, "USD")), ({"declared_value": 100, "declared_currency": "EUR"}, (100, "EUR"))):
 			with self.subTest(saved=saved):
 				self.configure_booking_options(saved, booked=False)
 				result = self.shipping.get_booking_options(self.doc.name)
-				self.assertEqual(result["form"]["declared_value"], 25)
-				self.assertEqual(result["form"]["declared_currency"], "USD")
+				self.assertEqual((result["form"]["declared_value"], result["form"]["declared_currency"]), declared)
 				self.assertEqual(result["form"]["receiver"]["city"], "Eureka")
 				self.assertTrue(result["receiver_remembered"])
 				self.assert_booking_options_are_read_only()

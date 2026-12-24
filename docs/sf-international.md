@@ -40,10 +40,23 @@ Other carriers always need a pickup address.
 
 ## From the Delivery Note
 
-A submitted Delivery Note without a Shipment shows the toolbar button **Create SF Shipment**. It runs the same mapping
-as ERPNext's own **Create > Shipment** and opens the unsaved Shipment with SF International chosen; saving it books a
-real order. The native menu keeps the carrier empty. For SF, an empty Description of Content and the net weight in Kg
-are filled from the Delivery Note. Packaging is not included, and 0.1 Kg is used when a stock item has no weight.
+Use ERPNext's own **Create > Shipment** and choose 顺丰国际 as the service provider. An empty Description of Content and
+the net weight in Kg are filled from the Delivery Note. Packaging is not included, and 0.1 Kg is used when a stock item
+has no weight.
+
+## Ordering
+
+The form follows SF's own 单票下单 page and is built from Frappe's controls. Native sections that repeat it are hidden
+while the order is prepared, unless something in them is still missing.
+
+1. **Save** keeps a draft. It never contacts SF to order.
+2. **Place SF Order** saves, shows what will be sent, and books only after confirmation.
+3. **Submit** works once the waybill is there; then print the label.
+
+When SF refuses an order, its reason is shown and the draft can be corrected and ordered again. When the outcome is
+unknown, the Shipment stays locked until the waybill history is checked, so nothing is booked twice.
+
+A US postcode fills in state and city, and the freight estimate follows the form. Both use the merchant backend's Token.
 
 ## Schema and migration
 

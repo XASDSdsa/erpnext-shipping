@@ -32,7 +32,7 @@ function harness() {
 	};
 	const context = {
 		erpnext: { shipment: { carriers: {}, register_carrier(name, carrier) { this.carriers[name] = carrier; } } },
-		console, setTimeout() {}, __: (value) => value,
+		console, setTimeout() {}, clearTimeout() {}, __: (value) => value,
 		cint: (value) => Number(value) || 0,
 		$: () => new Field(),
 		frappe: {
@@ -79,7 +79,7 @@ function harness() {
 			...events,
 			sf_host: () => host,
 			sf_prepare_section() {}, sf_replace_tools() {},
-			sf_paint_status() {}, sf_add_interception_buttons() {}, sf_add_freight_accounting_buttons() {},
+			sf_paint_status() {}, sf_add_order_button() {}, sf_add_interception_buttons() {}, sf_add_freight_accounting_buttons() {},
 			sf_replacement_edit_guard() {}, sf_transport_html: () => "",
 			sf_render_form(frm, data) { frm.rendered = data; },
 		},

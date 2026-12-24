@@ -121,6 +121,7 @@ form.events = {
 	sf_host: () => host,
 	sf_read_form: () => originalForm,
 	sf_bind_country() {},
+	sf_mount_details(frm, _body, context) { frm.mounted = context; },
 	sf_load_waybill_replacement() {},
 	sf_render_form(frm, data) { frm.renders += 1; events.sf_render_form(frm, data); },
 };
@@ -133,7 +134,7 @@ assert.equal(form._sf_replacement_draft.reason, "");
 assert.deepEqual(JSON.parse(JSON.stringify(form._sf_replacement_draft.form)), originalForm);
 assert.notEqual(form._sf_replacement_draft.form.receiver, originalForm.receiver, "the original receiver is not edited in place");
 assert.match(host.markup, /data-sf-replacement-reason/);
-assert.match(host.markup, /data-sf-d-contact/);
+assert.match(host.markup, /data-sf-details/);
 assert.match(host.markup, /OLD-WB/);
 assert.match(host.markup, /Contact SF customer service outside ERP/);
 assert.equal(calls.length, 0, "entering replacement edit mode does not create an order");
@@ -320,9 +321,9 @@ const docBeforeEdit = JSON.stringify(presetForm.doc);
 events.sf_create_waybill_replacement(presetForm, 1);
 assert.deepEqual(JSON.parse(JSON.stringify(presetForm._sf_replacement_draft.form)), preset);
 assert.ok(host.markup.indexOf('class="sf-waybill-replacement-slot"') < host.markup.indexOf('class="sf-replacement-editor"'));
-assert.ok(host.markup.indexOf('class="sf-replacement-editor"') < host.markup.indexOf('data-sf-d-contact'));
-assert.match(host.markup, /value="9504200090"/);
-assert.match(host.markup, /value="收件人"/);
+assert.ok(host.markup.indexOf('class="sf-replacement-editor"') < host.markup.indexOf('data-sf-details'));
+assert.equal(presetForm.mounted.stored.hs_code, "9504200090");
+assert.equal(presetForm.mounted.receiver.contact, "收件人");
 presetForm._sf_replacement_draft.form.receiver.contact = "修改后的收件人";
 assert.equal(preset.receiver.contact, "收件人", "draft edits cannot mutate server defaults");
 events.sf_cancel_waybill_replacement_edit(presetForm);
@@ -359,10 +360,9 @@ addressForm.receiver.address += "A";
 context.frappe.validated = true;
 events.validate(addressDoc);
 assert.equal(context.frappe.validated, false, "61 characters are rejected");
-const addressMarkup = events.sf_address_field(addressDoc, "d", addressForm.receiver.address, false);
-assert.ok(addressMarkup.includes(addressForm.receiver.address), "prefilled address is never truncated");
-assert.match(addressMarkup, /61\/60 个字符/);
-assert.match(addressMarkup, /text-danger/);
+const hinted = { $input: { val: () => addressForm.receiver.address, attr() {} }, set_description(text) { this.text = text; } };
+events.sf_address_hint(addressDoc, hinted);
+assert.match(hinted.text, /text-danger.*61\/60 个字符/);
 addressDoc.doc.shipment_id = "EXISTING-WAYBILL";
 context.frappe.validated = true;
 events.validate(addressDoc);

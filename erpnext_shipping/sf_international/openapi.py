@@ -256,6 +256,8 @@ def order_body(web: dict, username: str) -> dict:
 		"customsInfo": {},
 		"parcelInfoList": parcels,
 	}
+	for side, value in (web.get("parcelDimensions") or {}).items():
+		out[f"parcelTotal{side.title()}"] = value
 	for party in ("senderInfo", "receiverInfo"):
 		out[party] = {key: value for key, value in out[party].items() if value not in (None, "")}
 	return out

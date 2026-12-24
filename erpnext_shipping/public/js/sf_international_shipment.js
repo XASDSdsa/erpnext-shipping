@@ -27,6 +27,7 @@ frappe.ui.form.on("Shipment", {
 		frm.events.sf_add_interception_buttons(frm);
 		frm.events.sf_add_freight_accounting_buttons(frm);
 		frm.events.sf_add_waybill_replacement_buttons(frm);
+		frm.events.sf_add_order_button(frm);
 	},
 
 	before_save(frm) {
@@ -162,6 +163,9 @@ frappe.ui.form.on("Shipment", {
 
 	sf_clear_form(frm) {
 		frm._sf_form_active = false;
+		clearTimeout(frm._sf_estimate_timer);
+		frm._sf_group = null;
+		frm.events.sf_toggle_native_sections(frm, false);
 		frm.events.sf_cancel_form_lookups(frm);
 		// Invalidate a pending waybill request when the carrier form is replaced.
 		// Otherwise a late response could paint an old Shipment into the new form.
@@ -1258,6 +1262,7 @@ frappe.ui.form.on("Shipment", {
 					frm.set_value("description_of_content", contents);
 				}
 				frm.events.sf_render_form(frm, r.message || {});
+				frm.events.sf_add_order_button(frm);
 				frm.events.sf_paint_status(frm);
 				frm.events.sf_add_interception_buttons(frm);
 				frm.events.sf_add_freight_accounting_buttons(frm);
@@ -1316,21 +1321,6 @@ frappe.ui.form.on("Shipment", {
 		return Array.from(String(value || "").trim()).length;
 	},
 
-	sf_address_field(frm, prefix, value, locked) {
-		const length = frm.events.sf_address_length(value);
-		const val = frappe.utils.escape_html(String(value || ""));
-		return `<div class="sf-field">
-			<label>详细地址</label>
-			<textarea class="form-control" rows="2" data-sf-${prefix}-address
-				aria-describedby="sf-${prefix}-address-hint" aria-invalid="${length > 60}"
-				${locked ? "disabled" : ""}>${val}</textarea>
-			<div id="sf-${prefix}-address-hint" data-sf-address-hint
-				class="small ${length > 60 ? "text-danger" : "text-muted"}">
-				${length}/60 个字符${length > 60 ? `，超出 ${length - 60} 个，修改后才能提交` : "，最多 60 个字符"}
-			</div>
-		</div>`;
-	},
-
 	sf_validate_address_lengths(frm, form) {
 		const errors = [];
 		for (const [key, label] of [["sender", "寄件人"], ["receiver", "收件人"]]) {
@@ -1342,137 +1332,261 @@ frappe.ui.form.on("Shipment", {
 		return false;
 	},
 
-	sf_select(label, attrs, options, value, locked) {
-		const html = (options || [])
-			.map((row) => {
-				const code = frappe.utils.escape_html(row.code || row.name || "");
-				const name = frappe.utils.escape_html(row.name || row.code || "");
-				const selected = (row.code || row.name) === value ? " selected" : "";
-				return `<option value="${code}"${selected}>${name}</option>`;
-			})
-			.join("");
-		return `
-			<div class="sf-field">
-				<label>${frappe.utils.escape_html(label)}</label>
-				<select class="form-control" ${attrs} ${locked ? "disabled" : ""}>
-					<option value=""></option>
-					${html}
-				</select>
-			</div>
-		`;
+	// The booking form uses Frappe's own controls, in the order of SF's 单票下单 page.
+	sf_detail_fields({ stored, sender, receiver, products, locked, sender_locked }) {
+		const field = (fieldname, label, key, value, props = {}) => ({
+			fieldtype: "Data", fieldname, label, sf_key: key, sf_value: value ?? "", sf_locked: locked, ...props,
+		});
+		const section = (label, props = {}) => ({ fieldtype: "Section Break", label, ...props });
+		const columns = (...groups) => groups.flatMap((group, index) =>
+			index ? [{ fieldtype: "Column Break" }, ...group] : group);
+		const party = (prefix, row, props) => (name, label, extra = {}) => {
+			const { source = name, ...rest } = extra;
+			return field(`${prefix}_${name}`, label, `${prefix}-${name}`, row[source], { ...props, ...rest });
+		};
+		const to = party("d", receiver, {});
+		const from = party("j", sender, { sf_locked: sender_locked });
+		const list = (prefix, name) => ({ sf_list: `sf-${prefix}-${name}-list` });
+		return [
+			section(__("Basic Information"), { hide_border: 0 }),
+			...columns(
+				[
+					to("country", __("Receiver Country"), { fieldtype: "Select", options: [], reqd: 1 }),
+					field("weight", __("Weight (kg)"), "weight", stored.total_weight, { fieldtype: "Float", precision: 3, reqd: 1 }),
+				],
+				[
+					field("product", __("Product"), "product", stored.product_name,
+						{ fieldtype: "Select", options: products.map((row) => row.product_name), reqd: 1 }),
+					field("length", __("Length (cm)"), "length", stored.length, { fieldtype: "Float" }),
+				],
+				[
+					field("battery", __("Contains Battery"), "battery", stored.is_battery ? "1" : "0",
+						{ fieldtype: "Select", options: [{ value: "0", label: __("No") }, { value: "1", label: __("Yes") }], reqd: 1 }),
+					field("width", __("Width (cm)"), "width", stored.width, { fieldtype: "Float" }),
+				],
+				[
+					field("qty", __("Parcel Quantity"), "qty", stored.parcel_quantity || 1, { fieldtype: "Int", reqd: 1 }),
+					field("height", __("Height (cm)"), "height", stored.height, { fieldtype: "Float" }),
+				],
+			),
+			section("收件人", { hide_border: 1 }),
+			...columns(
+				[to("contact", "姓名", { reqd: 1 }), to("phone", "电话", { reqd: 1 })],
+				[
+					to("postcode", __("Postcode"), { source: "post_code", reqd: 1 }),
+					to("company", __("Company")),
+				],
+				[to("province", __("Province"), { reqd: 1, ...list("d", "province") }), to("email", __("Email"))],
+				[to("city", __("City"), { reqd: 1, ...list("d", "city") }), to("county", __("County"))],
+			),
+			section(""),
+			...columns(
+				[to("address", "详细地址", { reqd: 1, sf_address: 1 })],
+				[
+					to("doorplate", __("Doorplate")),
+					{ fieldtype: "Button", fieldname: "d_lookup", label: __("Look up by postcode"), sf_lookup: "d", hidden: 1 },
+				],
+			),
+			section("寄件人", {
+				hide_border: 1,
+				description: __("Sender comes from SF settings. Without one there, it follows the pickup address."),
+			}),
+			...columns(
+				[from("company", __("Company"), { reqd: 1 }), from("email", __("Email")), from("province", __("Province"), { reqd: 1, ...list("j", "province") })],
+				[from("contact", "姓名", { reqd: 1 }), from("country", __("Country"), { fieldtype: "Select", options: [] }), from("city", __("City"), { reqd: 1, ...list("j", "city") })],
+				[from("phone", "电话"), from("postcode", __("Postcode"), { source: "post_code" }), from("county", __("County"))],
+				[from("mobile", __("Mobile")), from("address", "详细地址", { reqd: 1, sf_address: 1 })],
+			),
+			section(__("Customs")),
+			...columns(
+				[
+					field("ename", __("English Name"), "ename", stored.ename || "Billiard goods", { reqd: 1 }),
+					field("declared", __("Declared Value"), "declared", stored.declared_value || 20, { fieldtype: "Float", precision: 2, reqd: 1 }),
+				],
+				[
+					field("cname", __("Chinese Name"), "cname", stored.cname || "台球体育用品", { reqd: 1 }),
+					field("currency", __("Declared Currency"), "currency", stored.declared_currency || "CNY", { reqd: 1 }),
+				],
+				[field("hscode", __("HS Code"), "hscode", stored.hs_code)],
+			),
+			section(__("Estimated Freight")),
+			{ fieldtype: "Data", fieldname: "fee", read_only: 1, default: __("Fill in the form to see the estimate.") },
+		];
 	},
 
-	sf_suggest(label, attrs, list_id, value, locked) {
-		const val = value ? frappe.utils.escape_html(String(value)) : "";
-		return `
-			<div class="sf-field">
-				<label>${frappe.utils.escape_html(label)}</label>
-				<input class="form-control" ${attrs} list="${list_id}" value="${val}" ${locked ? "disabled" : ""}>
-				<datalist id="${list_id}"></datalist>
-			</div>
-		`;
-	},
-
-	sf_country_field(prefix, locked) {
-		return `
-			<div class="sf-field">
-				<label>${__("Country")}</label>
-				<select class="form-control" data-sf-${prefix}-country ${locked ? "disabled" : ""}></select>
-			</div>
-		`;
-	},
-
-	sf_postcode_field(prefix, value, locked) {
-		const val = value ? frappe.utils.escape_html(String(value)) : "";
-		const postcodeLocked = locked && !!val;
-		const btn =
-			prefix === "d" && !postcodeLocked
-				? `<button type="button" class="btn btn-default btn-sm" data-sf-postcode="${prefix}">${__(
-						"Lookup"
-					)}</button>`
-				: "";
-		return `
-			<div class="sf-field">
-				<label>${__("Postcode")}</label>
-				<div class="sf-postcode-row">
-					<input class="form-control" data-sf-${prefix}-postcode value="${val}" ${postcodeLocked ? "disabled" : ""}>
-					${btn}
-				</div>
-			</div>
-		`;
-	},
-
-	sf_party_fields(frm, prefix, party, locked) {
-		const row = party || {};
-		const col = (html, full) => frm.events.sf_col(html, full);
-		const pair = (left, right) => frm.events.sf_row(col(left), col(right));
-		const full = (html) => frm.events.sf_row(col(html, true));
-		if (prefix === "j") {
-			return `
-				${pair(
-					frm.events.sf_field(__("Sender Company"), `data-sf-${prefix}-company`, row.company, locked),
-					frm.events.sf_field("寄件人", `data-sf-${prefix}-contact`, row.contact, locked)
-				)}
-				${pair(
-					frm.events.sf_field(__("Phone"), `data-sf-${prefix}-phone`, row.phone, locked),
-					frm.events.sf_field(__("Mobile"), `data-sf-${prefix}-mobile`, row.mobile, locked)
-				)}
-				${pair(
-					frm.events.sf_field(__("Email"), `data-sf-${prefix}-email`, row.email, locked),
-					frm.events.sf_country_field(prefix, locked)
-				)}
-				${pair(
-					frm.events.sf_suggest(
-						__("Province"),
-						`data-sf-${prefix}-province`,
-						`sf-${prefix}-province-list`,
-						row.province,
-						locked
-					),
-					frm.events.sf_suggest(
-						__("City"),
-						`data-sf-${prefix}-city`,
-						`sf-${prefix}-city-list`,
-						row.city,
-						locked
-					)
-				)}
-				${pair(
-					frm.events.sf_field(__("County"), `data-sf-${prefix}-county`, row.county, locked),
-					frm.events.sf_postcode_field(prefix, row.post_code, locked)
-				)}
-				${full(frm.events.sf_address_field(frm, prefix, row.address, locked))}
-			`;
+	sf_mount_details(frm, $body, context) {
+		const fields = frm.events.sf_detail_fields(context);
+		const group = new frappe.ui.FieldGroup({ fields, body: $body, no_submit_on_enter: true });
+		group.make();
+		frm._sf_group = group;
+		for (const df of fields) {
+			const control = group.fields_dict[df.fieldname];
+			if (df.sf_lookup) control.$input.attr("data-sf-postcode", df.sf_lookup);
+			if (!df.sf_key) continue;
+			control.set_input(df.sf_value);
+			control.$input.attr(`data-sf-${df.sf_key}`, "").prop("disabled", !!df.sf_locked);
+			if (df.sf_list) {
+				control.$input.attr("list", df.sf_list).after($("<datalist></datalist>").attr("id", df.sf_list));
+			}
+			if (df.sf_address) {
+				control.$input.on("input change", () => frm.events.sf_address_hint(frm, control));
+				frm.events.sf_address_hint(frm, control);
+			}
 		}
-		return `
-			${pair(
-				frm.events.sf_field("收件人", `data-sf-${prefix}-contact`, row.contact, locked),
-				frm.events.sf_field("电话", `data-sf-${prefix}-phone`, row.phone, locked)
-			)}
-			${pair(
-				frm.events.sf_field(__("Email"), `data-sf-${prefix}-email`, row.email, locked),
-				frm.events.sf_country_field(prefix, locked)
-			)}
-			${pair(
-				frm.events.sf_suggest(
-					__("Province"),
-					`data-sf-${prefix}-province`,
-					`sf-${prefix}-province-list`,
-					row.province,
-					locked
-				),
-				frm.events.sf_suggest(__("City"), `data-sf-${prefix}-city`, `sf-${prefix}-city-list`, row.city, locked)
-			)}
-			${pair(
-				frm.events.sf_field(__("County"), `data-sf-${prefix}-county`, row.county, locked),
-				frm.events.sf_postcode_field(prefix, row.post_code, locked)
-			)}
-			${pair(
-				frm.events.sf_field(__("Doorplate"), `data-sf-${prefix}-doorplate`, row.doorplate, locked),
-				""
-			)}
-			${full(frm.events.sf_address_field(frm, prefix, row.address, locked))}
-		`;
+		$body.on("input change", "input, select", () => {
+			frm._sf_user_edited = true;
+			// A saved draft must offer Save again; the values live outside the DocType's own fields.
+			if (!frm.is_new() && !frm._sf_replacement_draft && !frm.is_dirty()) frm.dirty();
+			frm.events.sf_schedule_estimate(frm);
+		});
+		$body.on("change", "[data-sf-d-postcode]", () => frm.events.sf_autofill_us_postcode(frm));
+		$body.on("change", "[data-sf-d-country]", () => frm.events.sf_toggle_lookup(frm));
+		frm.events.sf_schedule_estimate(frm);
+	},
+
+	sf_address_hint(frm, control) {
+		const length = frm.events.sf_address_length(control.$input.val());
+		control.$input.attr("aria-invalid", String(length > 60));
+		control.set_description(length > 60
+			? `<span class="text-danger">${length}/60 个字符，超出 ${length - 60} 个，修改后才能下单</span>`
+			: `${length}/60 个字符`);
+	},
+
+	// Writes through the control when there is one, so its required marker follows the value.
+	sf_set_input(frm, key, value) {
+		const control = frm._sf_group?.fields_list.find((item) => item.df.sf_key === key);
+		if (control) control.set_input(value);
+		else frm.events.sf_host(frm).find(`[data-sf-${key}]`).val(value);
+	},
+
+	sf_toggle_lookup(frm) {
+		const country = frm.events.sf_host(frm).find("[data-sf-d-country]").val();
+		// US postcodes fill in by themselves, as on SF's page.
+		frm._sf_group?.set_df_property("d_lookup", "hidden", !country || country === "US" ? 1 : 0);
+	},
+
+	sf_autofill_us_postcode(frm) {
+		const $host = frm.events.sf_host(frm);
+		const post_code = String($host.find("[data-sf-d-postcode]").val() || "").trim();
+		if ($host.find("[data-sf-d-country]").val() !== "US" || !/^\d{5}(-\d{4})?$/.test(post_code)) return;
+		frm.events.sf_form_lookup(frm, "d:postcode", {
+			method: "erpnext_shipping.sf_international.shipping.lookup_sf_postcode",
+			args: { country_code: "US", post_code },
+			callback(r) {
+				const rows = r.message || [];
+				if (rows.length !== 1 || String($host.find("[data-sf-d-postcode]").val() || "").trim() !== post_code) return;
+				frm.events.sf_set_input(frm, "d-province", rows[0].province);
+				frm.events.sf_set_input(frm, "d-city", rows[0].city);
+				frm.events.sf_set_input(frm, "d-county", rows[0].county || "");
+				frm.events.sf_schedule_estimate(frm);
+			},
+		});
+	},
+
+	sf_schedule_estimate(frm) {
+		clearTimeout(frm._sf_estimate_timer);
+		frm._sf_estimate_timer = setTimeout(() => frm.events.sf_estimate(frm), 800);
+	},
+
+	sf_estimate(frm) {
+		const fee = frm._sf_group?.fields_dict.fee;
+		if (!fee || !frm.events.sf_is_sf(frm) || !frm.events.sf_host(frm).find("[data-sf-product]").length) return;
+		const form = frm.events.sf_read_form(frm);
+		const to = form.receiver;
+		if (!to.country || !to.post_code || !to.city || !flt(form.total_weight) || !form.ename || !flt(form.declared_value)) {
+			frm.events.sf_cancel_form_lookups(frm, "estimate");
+			fee.set_input(__("Fill in the form to see the estimate."));
+			return;
+		}
+		frm.events.sf_form_lookup(frm, "estimate", {
+			method: "erpnext_shipping.sf_international.shipping.estimate_sf_freight",
+			args: { form_json: JSON.stringify(form) },
+			callback(r) {
+				const result = r.message || {};
+				if (result.total === undefined) {
+					fee.set_input(result.message || __("SF did not give an estimate."));
+					return;
+				}
+				const parts = (result.fees || []).map((row) => `${row.name} ${row.amount}`).join(" + ");
+				fee.set_input(`${result.total} ${result.currency}${parts ? `（${parts}）` : ""}`);
+			},
+		});
+	},
+
+	// With SF chosen these native sections repeat what the SF form already shows. They stay when something in them is still missing.
+	sf_toggle_native_sections(frm, form_open) {
+		const doc = frm.doc;
+		const missing = (...names) => names.some((name) => !doc[name]);
+		for (const [section, hide] of [
+			["heading_pickup_from", form_open && !missing("delivery_address_name")],
+			["parcels_section", form_open],
+			["shipment_details_section", form_open
+				&& !missing("value_of_goods", "pickup_date", "pickup_from", "pickup_to", "description_of_content")],
+		]) {
+			if (frm.fields_dict?.[section]) frm.set_df_property(section, "hidden", hide ? 1 : 0);
+		}
+	},
+
+	sf_can_place_order(frm) {
+		const doc = frm.doc;
+		return frm.events.sf_is_sf(frm) && !frm.is_new() && cint(doc.docstatus) === 0 && !doc.shipment_id && !doc.awb_number
+			&& !doc.sf_waybill_pending_record && !doc.sf_intercept_status && doc.status !== "已取消发货"
+			&& frm._sf_entry_mode !== "existing";
+	},
+
+	sf_add_order_button(frm) {
+		const label = __("Place SF Order");
+		frm.remove_custom_button(label);
+		if (!frm.events.sf_can_place_order(frm)) return;
+		frm.add_custom_button(label, () => frm.events.sf_place_order(frm))?.addClass("btn-primary");
+		frm.dashboard?.set_headline(__("Saved as a draft. Nothing has been ordered from SF yet."));
+	},
+
+	async sf_place_order(frm) {
+		const missing = (frm._sf_group?.fields_list || [])
+			.filter((field) => field.df.reqd && field.df.sf_key && !String(field.$input.val() || "").trim())
+			.map((field) => frappe.utils.escape_html(field.df.label));
+		if (missing.length) {
+			frappe.msgprint({ title: __("Missing Values Required"), indicator: "orange",
+				message: `<ul><li>${missing.join("</li><li>")}</li></ul>` });
+			return;
+		}
+		const fee = frm._sf_group?.fields_dict.fee?.value || "";
+		if (frm.is_dirty()) {
+			await frm.save();
+			if (frm.is_dirty()) return;
+		}
+		const form = frm.events.sf_saved_order(frm);
+		const to = form.receiver || {};
+		const rows = [
+			["收件人", [to.contact, to.phone].filter(Boolean).join(" · ")],
+			["地址", [to.address, to.city, to.province, to.post_code, to.country].filter(Boolean).join(", ")],
+			[__("Product"), `${form.product_name} · ${form.total_weight} kg`],
+			[__("Customs"), `${form.ename} · ${form.declared_value} ${form.declared_currency}`],
+			[__("Estimated Freight"), fee],
+		].filter((row) => row[1]).map((row) => `<tr>${row.map((cell) => `<td>${frappe.utils.escape_html(cell)}</td>`).join("")}</tr>`);
+		frappe.confirm(
+			`<p>${__("This places a real order with SF.")}</p><table class="table table-bordered">${rows.join("")}</table>`,
+			() => frappe.call({
+				method: "erpnext_shipping.sf_international.shipping.place_sf_order",
+				type: "POST",
+				args: { shipment: frm.doc.name },
+				freeze: true,
+				freeze_message: __("Creating SF waybill"),
+				callback(r) {
+					if (!r.exc) frm.reload_doc();
+				},
+			})
+		);
+	},
+
+	// What the server will send: the form exactly as this draft was last saved.
+	sf_saved_order(frm) {
+		try {
+			return JSON.parse(frm.doc.sf_form_json || "{}") || {};
+		} catch (error) {
+			return {};
+		}
 	},
 
 	sf_render_form(frm, data) {
@@ -1510,6 +1624,7 @@ frappe.ui.form.on("Shipment", {
 			stored.parcel_quantity = kept.parcel_quantity || stored.parcel_quantity;
 			stored.total_weight = kept.total_weight || stored.total_weight;
 			stored.existing_waybill = kept.existing_waybill || stored.existing_waybill;
+			for (const key of ["length", "width", "height", "is_battery"]) stored[key] = kept[key] || stored[key];
 		}
 		const cancelled = frm.events.sf_is_cancelled(frm);
 		const replacement_editing = !!(booked && replacement_draft && !cancelled);
@@ -1522,10 +1637,6 @@ frappe.ui.form.on("Shipment", {
 		const preferred = frm.events.sf_preferred_product(products);
 		const selected_name =
 			stored.product_name || (preferred && preferred.product_name) || "国际小包";
-		const product_options = products.map((row) => ({
-			code: row.product_name,
-			name: row.product_name,
-		}));
 		const sender = stored.sender || {};
 		const receiver = stored.receiver || {};
 		if (!(receiver.contact || "").trim()) {
@@ -1558,73 +1669,11 @@ frappe.ui.form.on("Shipment", {
 		const choose_mode = !booked && !booking_pending && !booking_uncertain && !labelCancelled && !cancelled;
 		const show_create_form = choose_mode && entry_mode === "create";
 		const show_details = show_create_form || replacement_editing;
-		const details_html = show_details ? `${frm.events.sf_row(
-					frm.events.sf_col(
-						frm.events.sf_select(__("Product"), "data-sf-product", product_options, selected_name, locked)
-					),
-					frm.events.sf_col("")
-				)}
-				<div class="sf-subtitle">寄件人</div>
-				<p class="text-muted sf-hint">${__("Sender comes from SF settings. Without one there, it follows the pickup address.")}</p>
-				${frm.events.sf_party_fields(frm, "j", sender, senderLocked)}
-				<div class="sf-subtitle">收件人</div>
-				${
-					!booked && frm._sf_data.receiver_remembered
-						? `<p class="text-muted sf-hint">${__(
-								"Receiver region reused from a successful shipment to this address."
-							)}</p>`
-						: ""
-				}
-				${frm.events.sf_party_fields(frm, "d", receiver, locked)}
-				<div class="sf-subtitle">${__("Customs")}</div>
-				${frm.events.sf_row(
-					frm.events.sf_col(
-						frm.events.sf_field(__("English Name"), "data-sf-ename", stored.ename || "Billiard goods", locked)
-					),
-					frm.events.sf_col(
-						frm.events.sf_field(__("Chinese Name"), "data-sf-cname", stored.cname || "台球体育用品", locked)
-					)
-				)}
-				${frm.events.sf_row(
-					frm.events.sf_col(frm.events.sf_field(__("HS Code"), "data-sf-hscode", stored.hs_code, locked)),
-					frm.events.sf_col(
-						frm.events.sf_field(
-							__("Declared Value"),
-							'type="number" min="0" step="0.01" data-sf-declared',
-							stored.declared_value || 20,
-							locked
-						)
-					)
-				)}
-				${frm.events.sf_row(
-					frm.events.sf_col(
-						frm.events.sf_field(
-							__("Declared Currency"),
-							"data-sf-currency",
-							stored.declared_currency || "CNY",
-							locked
-						)
-					),
-					frm.events.sf_col(
-						frm.events.sf_field(
-							__("Parcel Quantity"),
-							'type="number" min="1" step="1" data-sf-qty',
-							stored.parcel_quantity || 1,
-							locked
-						)
-					)
-				)}
-				${frm.events.sf_row(
-					frm.events.sf_col(
-						frm.events.sf_field(
-							__("Weight (kg)"),
-							'type="number" min="0" step="0.001" data-sf-weight',
-							stored.total_weight || frm.doc.total_weight || 0.1,
-							locked
-						)
-					),
-					frm.events.sf_col("")
-				)}` : "";
+		const details_html = show_details ? "<div data-sf-details></div>" : "";
+		// SF refused the last attempt outright, so nothing was created and the draft can be corrected.
+		const refused = show_create_form && !booking_status ? String(frm.doc.sf_waybill_replacement_note || "").trim() : "";
+		frm._sf_group = null;
+		frm.events.sf_toggle_native_sections(frm, show_create_form);
 		$host.html(`
 			<div class="sf-form">
 				${
@@ -1647,8 +1696,8 @@ frappe.ui.form.on("Shipment", {
 							${
 								show_create_form
 									? `<p class="text-muted sf-hint">${__(
-											"Fill sender, receiver, product and customs, then Save and Submit to create the SF label."
-										)}</p>`
+											"Saving keeps a draft. SF gets the order only when you press Place SF Order."
+										)}</p>${refused ? `<p class="text-danger">${frappe.utils.escape_html(refused)}</p>` : ""}`
 									: `<p class="text-muted sf-hint">${__(
 											"Enter the existing SF International waybill, then Save and Submit. No customs form is needed."
 										)}</p>
@@ -1730,8 +1779,6 @@ frappe.ui.form.on("Shipment", {
 				.sf-col-12 { width: 100%; }
 				.sf-field label { display: block; font-size: var(--text-sm, 12px); color: var(--text-muted); margin: 0 0 4px; }
 				.sf-field textarea { min-height: 58px; resize: vertical; }
-				.sf-postcode-row { display: flex; gap: 8px; align-items: center; }
-				.sf-postcode-row input { flex: 1; min-width: 0; }
 				.sf-result { margin: 0 0 12px; }
 				.sf-transport-result { margin: 0 0 12px; }
 				.sf-transport-details { margin-top: 4px; overflow-wrap: anywhere; }
@@ -1753,16 +1800,12 @@ frappe.ui.form.on("Shipment", {
 				@media (max-width: 768px) { .sf-col { width: 100%; } }
 			</style>
 		`);
-		$host.find("input, select, textarea").on("change", () => {
-			frm._sf_user_edited = true;
-		});
-		$host.find("[data-sf-j-address], [data-sf-d-address]").on("input change", function () {
-			const length = frm.events.sf_address_length(this.value);
-			$(this).attr("aria-invalid", String(length > 60));
-			$(this).siblings("[data-sf-address-hint]")
-				.toggleClass("text-danger", length > 60).toggleClass("text-muted", length <= 60)
-				.text(`${length}/60 个字符${length > 60 ? `，超出 ${length - 60} 个，修改后才能提交` : "，最多 60 个字符"}`);
-		});
+		if (show_details) {
+			frm.events.sf_mount_details(frm, $host.find("[data-sf-details]"), {
+				stored: { ...stored, product_name: selected_name, total_weight: stored.total_weight || frm.doc.total_weight || 0.1 },
+				sender, receiver, products, locked, sender_locked: senderLocked,
+			});
+		}
 		$host.find("[data-sf-replacement-reason]").on("input change", function () {
 			if (frm._sf_replacement_draft) frm._sf_replacement_draft.reason = this.value;
 		});
@@ -1798,6 +1841,7 @@ frappe.ui.form.on("Shipment", {
 				frm._sf_existing_waybill = "";
 			}
 			frm.events.sf_render_form(frm, frm._sf_data);
+			frm.events.sf_add_order_button(frm);
 		});
 		$host.find("[data-sf-postcode]").on("click", function () {
 			frm.events.sf_lookup_postcode(frm, this.getAttribute("data-sf-postcode"));
@@ -1829,7 +1873,11 @@ frappe.ui.form.on("Shipment", {
 					);
 				});
 				if (country) {
-					$country.val(country);
+					frm.events.sf_set_input(frm, `${prefix}-country`, country);
+				}
+				if (prefix === "d") {
+					frm.events.sf_toggle_lookup(frm);
+					frm.events.sf_schedule_estimate(frm);
 				}
 				if (country && !locked) {
 					frm.events.sf_load_regions(frm, prefix, country, $host.find(`[data-sf-${prefix}-province]`).val());
@@ -1905,21 +1953,11 @@ frappe.ui.form.on("Shipment", {
 					return;
 				}
 				const apply = (row) => {
-					if (row.country) {
-						$host.find(`[data-sf-${prefix}-country]`).val(row.country);
+					for (const [key, value] of [["country", row.country], ["province", row.province], ["city", row.city],
+						["county", row.county], ["postcode", row.post_code]]) {
+						if (value) frm.events.sf_set_input(frm, `${prefix}-${key}`, value);
 					}
-					if (row.province) {
-						$host.find(`[data-sf-${prefix}-province]`).val(row.province);
-					}
-					if (row.city) {
-						$host.find(`[data-sf-${prefix}-city]`).val(row.city);
-					}
-					if (row.county) {
-						$host.find(`[data-sf-${prefix}-county]`).val(row.county);
-					}
-					if (row.post_code) {
-						$host.find(`[data-sf-${prefix}-postcode]`).val(row.post_code);
-					}
+					frm.events.sf_schedule_estimate(frm);
 					if (row.country) {
 						frm.events.sf_load_regions(frm, prefix, row.country, row.province);
 					}
@@ -2005,6 +2043,10 @@ frappe.ui.form.on("Shipment", {
 			ename: $host.find("[data-sf-ename]").val(),
 			cname: $host.find("[data-sf-cname]").val(),
 			parcel_quantity: $host.find("[data-sf-qty]").val() || 1,
+			is_battery: $host.find("[data-sf-battery]").val() === "1" ? 1 : 0,
+			length: $host.find("[data-sf-length]").val() || 0,
+			width: $host.find("[data-sf-width]").val() || 0,
+			height: $host.find("[data-sf-height]").val() || 0,
 			existing_waybill:
 				$host.find("[data-sf-existing-waybill]").val() ||
 				frm._sf_existing_waybill ||

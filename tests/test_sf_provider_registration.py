@@ -1,4 +1,4 @@
-"""Regression coverage for provider event ownership and first-save booking."""
+"""Regression coverage for provider event ownership and that saving books nothing."""
 
 import json
 import runpy
@@ -10,7 +10,7 @@ from test_shipping_regressions import load_shipping, make_doc
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_first_save_queues_only_after_parent_insertion():
+def test_saving_a_new_shipment_never_orders():
     hooks = runpy.run_path(str(ROOT / "erpnext_shipping/hooks.py"))
     events = hooks["doc_events"]["Shipment"]
     shipping = load_shipping()
@@ -28,8 +28,7 @@ def test_native_first_save_queues_only_after_parent_insertion():
     getattr(shipping, events["before_save"].rsplit(".", 1)[1])(doc)
     shipping._queue_sf_initial_booking.assert_not_called()
     getattr(shipping, events["after_insert"].rsplit(".", 1)[1])(doc)
-    shipping._queue_sf_initial_booking.assert_called_once()
-    assert shipping._queue_sf_initial_booking.call_args.kwargs == {"allow_new_parent": True}
+    shipping._queue_sf_initial_booking.assert_not_called()
     shipping.create_order.assert_not_called()
 
 

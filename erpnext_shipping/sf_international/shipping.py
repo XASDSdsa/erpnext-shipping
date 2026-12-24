@@ -24,6 +24,7 @@ from erpnext_shipping.sf_international.client import (
 	cancel_order,
 	create_order,
 	download_pdf,
+	estimate_price,
 	get_settings,
 	is_enabled,
 	label_pdf,
@@ -34,6 +35,7 @@ from erpnext_shipping.sf_international.client import (
 	query_route,
 	region_cascade,
 	start_print,
+	us_postcode,
 )
 
 SF_PROVIDER = "SF International"
@@ -707,8 +709,8 @@ def get_booking_options(shipment=None):
 			_defaults_from_shipment(doc, settings, remember_receiver=False), saved_form, products
 		)
 		form["sender"] = _sender_from_warehouse(doc=doc, pickup_address_name=doc.pickup_address_name)
-		if not shipment_id:
-			form.update(_customs_presets(settings))
+		# The defaults carry the customs presets already; what the user saved on the draft wins over both.
+		if not shipment_id and not _form_party(saved_form or {}, "receiver"):
 			form["receiver"], remembered = _apply_saved_sf_receiver(
 				form.get("receiver") or {},
 				doc.delivery_address_name,
@@ -1299,9 +1301,11 @@ def lookup_sf_postcode(country_code, post_code):
 	frappe.has_permission("Shipment", "read", throw=True)
 	if not country_code or not post_code:
 		frappe.throw(_("Country and postcode are required."))
+	if str(country_code).strip().upper() == "US":
+		row = us_postcode(str(post_code).strip()[:5])
+		if row:
+			return [{**row, "post_code": str(post_code).strip()}]
 	return query_postcode(country_code, post_code)
-
-
 
 
 def _parcel_payload(shipment) -> list[dict]:
@@ -2781,7 +2785,7 @@ def _create_order_body_from_form(doc, form: dict) -> tuple[dict, str, str]:
 			"userOrderid": doc.name,
 			"totalWeight": str(round(weight, 3)),
 			"expressType": product_code,
-			"isBat": 0,
+			"isBat": cint(form.get("is_battery")),
 			"isSaveBasic": 0,
 			"declaredValueCurrency": currency,
 			"totalDeclaredValue": declared,
@@ -2827,8 +2831,13 @@ def _create_order_body_from_form(doc, form: dict) -> tuple[dict, str, str]:
 		"pieceordercustomInfo": {},
 		"pieceorderImporterInfo": {},
 	}
+	sides = {side: flt(form.get(side)) for side in ("length", "width", "height")}
+	if all(value > 0 for value in sides.values()):
+		body["parcelDimensions"] = sides
 	if sender.get("email"):
 		body["pieceorderAddressInfo"]["jEmail"] = str(sender.get("email")).strip()
+	if receiver.get("company"):
+		body["pieceorderAddressInfo"]["dCompany"] = str(receiver.get("company")).strip()
 	if receiver.get("email"):
 		body["pieceorderAddressInfo"]["dEmail"] = str(receiver.get("email")).strip()
 	return body, product_code, product_name
@@ -2855,6 +2864,13 @@ def _ensure_official_fields_from_sf(doc, form=None):
 				"count": qty,
 			},
 		)
+	elif not _sf_waybill(doc) and len(doc.shipment_parcel) == 1 and flt(form.get("total_weight")) > 0:
+		# The draft's parcel follows the SF form, the only place it is shown while the order is prepared.
+		row, qty = doc.shipment_parcel[0], cint(form.get("parcel_quantity") or 1) or 1
+		row.weight, row.count = flt(form.get("total_weight")) / qty, qty
+		for side in ("length", "width", "height"):
+			if side in form:
+				setattr(row, side, flt(form.get(side)))
 	total = 0
 	for row in doc.get("shipment_parcel") or []:
 		total += flt(row.weight) * cint(row.count or 1)
@@ -3046,8 +3062,6 @@ def place_sf_order_on_save(doc, method=None):
 			form = _defaults_from_shipment(doc, get_settings())
 		existing = str((form or {}).get("existing_waybill") or "").strip()
 		current = _sf_waybill(doc)
-		if not existing and not current:
-			_validate_sf_form_addresses(form)
 		if existing and current and existing != current:
 			frappe.throw("出库单中的已有顺丰运单号不一致，请只保留一个单号。")
 		if existing and not current:
@@ -3092,12 +3106,11 @@ def place_sf_order_on_save(doc, method=None):
 	_require_submitted_delivery_note(doc)
 	_ensure_official_fields_from_sf(doc, form)
 	_require_pickup_address(doc)
-	_queue_sf_initial_booking(doc, form)
 	sync_freight_status(doc, method)
 
 
 def book_sf_order_after_insert(doc, method=None):
-	"""Book an SF label after a new Shipment has been inserted."""
+	"""Attach a waybill the user already has. A new Shipment without one stays a draft: see place_sf_order."""
 	if not _is_sf_shipment(doc) or doc.get("sf_intercept_status"):
 		return
 	if not is_enabled() or _is_cancelled(doc) or (doc.status or "") == STATUS_CANCELLED_SHIP:
@@ -3122,11 +3135,69 @@ def book_sf_order_after_insert(doc, method=None):
 			frappe.throw("已有顺丰运单未能保存历史记录，暂时不能继续。")
 		_persist_sf_order_projection(doc)
 		return
-	form = form or _defaults_from_shipment(doc, get_settings())
-	form["sender"] = _sender_from_warehouse(doc=doc, pickup_address_name=doc.get("pickup_address_name"))
 	validate_shipment_delivery_notes(doc)
 	_require_submitted_delivery_note(doc)
-	_queue_sf_initial_booking(doc, form, allow_new_parent=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def place_sf_order(shipment: str):
+	"""Order the saved draft from SF. Saving never does; this is the only way a Shipment form books."""
+	doc = frappe.get_doc("Shipment", shipment, for_update=True)
+	doc.check_permission("write")
+	if not _is_sf_shipment(doc):
+		frappe.throw(_("Not an SF International shipment."))
+	_require_shipping_mutation(doc)
+	if _is_cancelled(doc) or doc.get("sf_intercept_status") or (doc.status or "") == STATUS_CANCELLED_SHIP:
+		frappe.throw(_("Cancelled shipments cannot be changed."))
+	if not is_enabled():
+		frappe.throw(_("Enable SF International in SF International Settings."))
+	if _sf_waybill(doc):
+		frappe.throw(_("This shipment already has an SF waybill."))
+	validate_shipment_delivery_notes(doc)
+	_require_submitted_delivery_note(doc)
+	form = _booking_form_for_doc(doc)
+	# Everything the worker would refuse is said here, while the user is still looking at the form.
+	_create_order_body_from_form(doc, form)
+	_queue_sf_initial_booking(doc, form)
+	return {"queued": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def estimate_sf_freight(form_json):
+	"""What SF would charge for this form. Creates nothing; a refusal is an answer, not an error."""
+	frappe.has_permission("Shipment", "create", throw=True)
+	form = _parse_form_json(form_json)
+	receiver = _form_party(form, "receiver")
+	settings = get_settings()
+	product_code, _name = _resolve_product(
+		settings, {"service_id": form.get("product_code"), "service_name": form.get("product_name")}
+	)
+	weight = flt(form.get("total_weight"))
+	body = {
+		"cargoTotalWeight": weight,
+		"orderExpress": product_code,
+		"destCountryCode": str(receiver.get("country") or "").strip().upper(),
+		"senderCountry": "CN",
+		"dcode": str(receiver.get("post_code") or "").replace(" ", ""),
+		"isBat": cint(form.get("is_battery")),
+		"inputDirectionCode": "",
+		"dprovince": str(receiver.get("province") or "").strip(),
+		"dcity": str(receiver.get("city") or "").strip(),
+		"dcounty": str(receiver.get("county") or "").strip(),
+		"goodsList": [
+			{
+				"ename": str(form.get("ename") or "").strip(),
+				"cname": str(form.get("cname") or "").strip(),
+				"parcelQuantity": cint(form.get("parcel_quantity") or 1) or 1,
+				"declaredValue": flt(form.get("declared_value")),
+				"weight": weight,
+			}
+		],
+	}
+	try:
+		return estimate_price(body)
+	except Exception as exc:
+		return {"message": str(exc)[:200] or _("SF did not give an estimate.")}
 
 
 def book_sf_order_after_commit(shipment_name, attempt_name=None):
@@ -3234,6 +3305,7 @@ def _book_sf_order(doc, form: dict, *, allow_new_parent=False, attempt=None) -> 
 				payload=payload,
 				waybill=waybill,
 				order_id=order_id,
+				refused=type(exc).__name__ == "NotAccepted",
 			)
 		raise
 
@@ -3241,11 +3313,8 @@ def _book_sf_order(doc, form: dict, *, allow_new_parent=False, attempt=None) -> 
 def fill_sf_fields_before_submit(doc, method=None):
 	if not _is_sf_shipment(doc):
 		return
-	if not _sf_waybill(doc):
-		form = _parse_form_json(doc.get("sf_form_json")) or _defaults_from_shipment(doc, get_settings())
-		if not str(form.get("existing_waybill") or "").strip():
-			form["sender"] = _sender_from_warehouse(doc=doc, pickup_address_name=doc.get("pickup_address_name"))
-			_validate_sf_form_addresses(form)
+	if not _sf_waybill(doc) and not doc.get("sf_carrier_cancelled") and not doc.flags.get("flow_sf_defer_booking"):
+		frappe.throw(_("Place the SF order first, then submit."))
 	_ensure_official_fields_from_sf(doc)
 
 

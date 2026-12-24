@@ -294,7 +294,6 @@ SF International request failed (HTTP {0}).,顺丰接口请求失败（HTTP {0}�
 Create new SF label,创建新面单
 Use existing SF waybill,已有顺丰运单号
 "Enter the existing SF International waybill, then Save and Submit. No customs form is needed.",填写已有国际顺丰运单号，然后点保存，再点右上角「提交」。不用填寄件、收件和海关。
-"Fill sender, receiver, product and customs, then Save and Submit to create the SF label.",填写寄件、收件、产品和海关，然后点保存，再点右上角「提交」创建顺丰面单。
 Enter the existing SF waybill first.,请先填写已有顺丰运单号。
 Receiver region reused from a successful shipment to this address.,已带出此收货地址上次成功使用的地区信息，无需重复查询选择；地址变更后请重新核对。
 Freight currency,运费币种
@@ -316,4 +315,21 @@ Verify SF cancellation,核对顺丰取消状态
 SF cancellation was confirmed. You may now retry the replacement if needed.,顺丰已明确确认取消，如仍需换单现在可以重试。
 SF has not explicitly confirmed cancellation. The Shipment remains unchanged.,顺丰尚未明确确认取消，运单及本地单据保持不变。
 Tools,工具
-Create SF Shipment,创建顺丰运单
+Basic Information,基本信息
+Length (cm),长（cm）
+Width (cm),宽（cm）
+Height (cm),高（cm）
+Contains Battery,是否带电
+Look up by postcode,按邮编查州和城市
+Estimated Freight,预计运费
+Company,公司
+Email,邮箱
+Yes,是
+Fill in the form to see the estimate.,填好收件人、重量和申报后自动显示
+SF did not give an estimate.,顺丰暂时没有给出报价
+Place SF Order,顺丰下单
+Saved as a draft. Nothing has been ordered from SF yet.,草稿已保存，还没有向顺丰下单。核对后点右上角「顺丰下单」。
+Saving keeps a draft. SF gets the order only when you press Place SF Order.,保存只存草稿。点「顺丰下单」并确认后，才会真的下单。
+This places a real order with SF.,确认后会向顺丰真实下单。
+"Place the SF order first, then submit.",请先点「顺丰下单」，拿到运单号后再提交。
+This shipment already has an SF waybill.,这张运单已经有顺丰单号了。
