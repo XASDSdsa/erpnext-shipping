@@ -1762,7 +1762,7 @@ frappe.ui.form.on("Shipment", {
 				</div>` : ""}
 			</div>
 			<style>
-				.frappe-control[data-fieldname="sf_actions_html"] > .form-group > .clearfix > .control-label { display: none; }
+				[data-sf-details] > .form-layout { margin: 0 -30px; }
 				.frappe-control[data-fieldname="sf_actions_html"] { max-width: 100%; }
 				.sf-form { padding: 0 0 8px; max-width: 100%; }
 				.sf-mode { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
