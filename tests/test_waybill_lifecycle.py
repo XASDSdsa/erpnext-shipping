@@ -561,6 +561,21 @@ class WaybillLifecycleTests(unittest.TestCase):
 		self.assertEqual(self.store.shipment.sf_waybill_pending_record, record.name)
 		self.shipping._remember_successful_sf_receiver.assert_not_called()
 
+	def test_an_order_sf_refused_can_be_corrected_and_sent_again(self):
+		self.store.shipment = shipment(
+			shipment_id="", awb_number="", sf_active_waybill_record="", sf_waybill_replacement_status="",
+		)
+		self.store.records = []
+		self.store.by_name = {}
+		record = self.mod.begin_initial_booking_attempt(self.store.shipment, {"receiver": {}})
+		self.mod.fail_initial_booking_attempt(self.store.shipment, record, "邮编不在服务范围", refused=True)
+		self.assertEqual(record.replacement_status, "失败")
+		self.assertFalse(record.creation_uncertain)
+		parent = self.store.shipment
+		self.assertEqual((parent.sf_waybill_replacement_status, parent.sf_waybill_pending_record), ("", ""))
+		self.assertEqual(parent.sf_waybill_replacement_note, "邮编不在服务范围")
+		self.assertIsNotNone(self.mod.begin_initial_booking_attempt(parent, {"receiver": {}}))
+
 	def test_unshipped_replacement_keeps_old_record_and_promotes_new_one(self):
 		self.old.carrier_cancelled = 1
 		self.old.carrier_cancelled_waybill = "OLD-WB"
