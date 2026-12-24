@@ -333,3 +333,6 @@ Saving keeps a draft. SF gets the order only when you press Place SF Order.,保�
 This places a real order with SF.,确认后会向顺丰真实下单。
 "Place the SF order first, then submit.",请先点「顺丰下单」，拿到运单号后再提交。
 This shipment already has an SF waybill.,这张运单已经有顺丰单号了。
+Customs Declaration,海关申报
+Total Declared Value,申报总价值
+Product Type,产品类型

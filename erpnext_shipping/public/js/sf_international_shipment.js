@@ -1348,14 +1348,14 @@ frappe.ui.form.on("Shipment", {
 		const from = party("j", sender, { sf_locked: sender_locked });
 		const list = (prefix, name) => ({ sf_list: `sf-${prefix}-${name}-list` });
 		return [
-			section(__("Basic Information"), { hide_border: 0 }),
+			section(__("Basic Information")),
 			...columns(
 				[
 					to("country", __("Receiver Country"), { fieldtype: "Select", options: [], reqd: 1 }),
 					field("weight", __("Weight (kg)"), "weight", stored.total_weight, { fieldtype: "Float", precision: 3, reqd: 1 }),
 				],
 				[
-					field("product", __("Product"), "product", stored.product_name,
+					field("product", __("Product Type"), "product", stored.product_name,
 						{ fieldtype: "Select", options: products.map((row) => row.product_name), reqd: 1 }),
 					field("length", __("Length (cm)"), "length", flt(stored.length) || null, { fieldtype: "Float" }),
 				],
@@ -1398,11 +1398,11 @@ frappe.ui.form.on("Shipment", {
 				[from("phone", "电话"), from("postcode", __("Postcode"), { source: "post_code" }), from("county", __("County"))],
 				[from("mobile", __("Mobile")), from("address", "详细地址", { reqd: 1, sf_address: 1 })],
 			),
-			section(__("Customs")),
+			section(__("Customs Declaration")),
 			...columns(
 				[
 					field("ename", __("English Name"), "ename", stored.ename || "Billiard goods", { reqd: 1 }),
-					field("declared", __("Declared Value"), "declared", stored.declared_value || 20, { fieldtype: "Float", precision: 2, reqd: 1 }),
+					field("declared", __("Total Declared Value"), "declared", stored.declared_value || 20, { fieldtype: "Float", precision: 2, reqd: 1 }),
 				],
 				[
 					field("cname", __("Chinese Name"), "cname", stored.cname || "台球体育用品", { reqd: 1 }),
@@ -1410,8 +1410,8 @@ frappe.ui.form.on("Shipment", {
 				],
 				[field("hscode", __("HS Code"), "hscode", stored.hs_code)],
 			),
-			section(__("Estimated Freight")),
-			{ fieldtype: "Data", fieldname: "fee", read_only: 1, default: __("Fill in the form to see the estimate.") },
+			section(""),
+			{ fieldtype: "Data", fieldname: "fee", label: __("Estimated Freight"), read_only: 1, default: __("Fill in the form to see the estimate.") },
 		];
 	},
 
