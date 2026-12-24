@@ -1259,7 +1259,7 @@ frappe.ui.form.on("Shipment", {
 				// The native required field; the Delivery Note already says what is in the parcel.
 				const contents = r.message?.description_of_content;
 				if (frm.is_new() && contents && !frm.doc.description_of_content) {
-					frm.set_value("description_of_content", contents);
+					frm.set_value("description_of_content", contents)?.then(() => frm.events.sf_toggle_native_sections(frm, !!frm._sf_group));
 				}
 				frm.events.sf_render_form(frm, r.message || {});
 				frm.events.sf_add_order_button(frm);
@@ -1333,9 +1333,9 @@ frappe.ui.form.on("Shipment", {
 	},
 
 	// The booking form uses Frappe's own controls, in the order of SF's 单票下单 page.
-	sf_detail_fields({ stored, sender, receiver, products, locked, sender_locked }) {
+	sf_detail_fields(frm, { stored, sender, receiver, products, locked, sender_locked }) {
 		const field = (fieldname, label, key, value, props = {}) => ({
-			fieldtype: "Data", fieldname, label, sf_key: key, sf_value: value ?? "", sf_locked: locked, ...props,
+			fieldtype: "Data", fieldname, label, sf_key: key, sf_value: value, sf_locked: locked, ...props,
 		});
 		const section = (label, props = {}) => ({ fieldtype: "Section Break", label, ...props });
 		const columns = (...groups) => groups.flatMap((group, index) =>
@@ -1357,16 +1357,16 @@ frappe.ui.form.on("Shipment", {
 				[
 					field("product", __("Product"), "product", stored.product_name,
 						{ fieldtype: "Select", options: products.map((row) => row.product_name), reqd: 1 }),
-					field("length", __("Length (cm)"), "length", stored.length, { fieldtype: "Float" }),
+					field("length", __("Length (cm)"), "length", flt(stored.length) || null, { fieldtype: "Float" }),
 				],
 				[
 					field("battery", __("Contains Battery"), "battery", stored.is_battery ? "1" : "0",
 						{ fieldtype: "Select", options: [{ value: "0", label: __("No") }, { value: "1", label: __("Yes") }], reqd: 1 }),
-					field("width", __("Width (cm)"), "width", stored.width, { fieldtype: "Float" }),
+					field("width", __("Width (cm)"), "width", flt(stored.width) || null, { fieldtype: "Float" }),
 				],
 				[
 					field("qty", __("Parcel Quantity"), "qty", stored.parcel_quantity || 1, { fieldtype: "Int", reqd: 1 }),
-					field("height", __("Height (cm)"), "height", stored.height, { fieldtype: "Float" }),
+					field("height", __("Height (cm)"), "height", flt(stored.height) || null, { fieldtype: "Float" }),
 				],
 			),
 			section("收件人", { hide_border: 1 }),
@@ -1384,7 +1384,8 @@ frappe.ui.form.on("Shipment", {
 				[to("address", "详细地址", { reqd: 1, sf_address: 1 })],
 				[
 					to("doorplate", __("Doorplate")),
-					{ fieldtype: "Button", fieldname: "d_lookup", label: __("Look up by postcode"), sf_lookup: "d", hidden: 1 },
+					{ fieldtype: "Button", fieldname: "d_lookup", label: __("Look up by postcode"), hidden: 1,
+						click: () => frm.events.sf_lookup_postcode(frm, "d") },
 				],
 			),
 			section("寄件人", {
@@ -1415,13 +1416,12 @@ frappe.ui.form.on("Shipment", {
 	},
 
 	sf_mount_details(frm, $body, context) {
-		const fields = frm.events.sf_detail_fields(context);
+		const fields = frm.events.sf_detail_fields(frm, context);
 		const group = new frappe.ui.FieldGroup({ fields, body: $body, no_submit_on_enter: true });
 		group.make();
 		frm._sf_group = group;
 		for (const df of fields) {
 			const control = group.fields_dict[df.fieldname];
-			if (df.sf_lookup) control.$input.attr("data-sf-postcode", df.sf_lookup);
 			if (!df.sf_key) continue;
 			control.set_input(df.sf_value);
 			control.$input.attr(`data-sf-${df.sf_key}`, "").prop("disabled", !!df.sf_locked);
@@ -1762,8 +1762,7 @@ frappe.ui.form.on("Shipment", {
 				</div>` : ""}
 			</div>
 			<style>
-				.frappe-control[data-fieldname="sf_actions_html"] .control-label,
-				.frappe-control[data-fieldname="sf_actions_html"] .help-box { display: none !important; }
+				.frappe-control[data-fieldname="sf_actions_html"] > .form-group > .clearfix > .control-label { display: none; }
 				.frappe-control[data-fieldname="sf_actions_html"] { max-width: 100%; }
 				.sf-form { padding: 0 0 8px; max-width: 100%; }
 				.sf-mode { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
@@ -1842,9 +1841,6 @@ frappe.ui.form.on("Shipment", {
 			}
 			frm.events.sf_render_form(frm, frm._sf_data);
 			frm.events.sf_add_order_button(frm);
-		});
-		$host.find("[data-sf-postcode]").on("click", function () {
-			frm.events.sf_lookup_postcode(frm, this.getAttribute("data-sf-postcode"));
 		});
 		if (show_details) {
 			frm.events.sf_bind_country(frm, "j", sender.country, senderLocked);
