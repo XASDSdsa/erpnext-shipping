@@ -40,10 +40,10 @@ Other carriers always need a pickup address.
 
 ## From the Delivery Note
 
-The entry is ERPNext's own **Create > Shipment** on a submitted Delivery Note. Choosing SF International on the new
-Shipment fills an empty Description of Content and the net weight in Kg from the Delivery Note. Packaging is not
-included, and 0.1 Kg is used when a stock item has no weight. The carrier is never preselected, because saving with
-SF International books a real order.
+A submitted Delivery Note without a Shipment shows the toolbar button **Create SF Shipment**. It runs the same mapping
+as ERPNext's own **Create > Shipment** and opens the unsaved Shipment with SF International chosen; saving it books a
+real order. The native menu keeps the carrier empty. For SF, an empty Description of Content and the net weight in Kg
+are filled from the Delivery Note. Packaging is not included, and 0.1 Kg is used when a stock item has no weight.
 
 ## Schema and migration
 

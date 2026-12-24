@@ -316,3 +316,4 @@ Verify SF cancellation,核对顺丰取消状态
 SF cancellation was confirmed. You may now retry the replacement if needed.,顺丰已明确确认取消，如仍需换单现在可以重试。
 SF has not explicitly confirmed cancellation. The Shipment remains unchanged.,顺丰尚未明确确认取消，运单及本地单据保持不变。
 Tools,工具
+Create SF Shipment,创建顺丰运单

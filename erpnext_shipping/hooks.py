@@ -34,6 +34,7 @@ app_license = "MIT"
 doctype_js = {
     "Shipment": ["public/js/shipment.js", "public/js/sf_international_shipment.js"],
     "Journal Entry": "public/js/sf_international_journal_entry.js",
+    "Delivery Note": "public/js/sf_international_delivery_note.js",
 }
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
