@@ -1,5 +1,6 @@
 """The sender preset in SF settings; no site and no SF requests."""
 
+import csv
 import sys
 import types
 import unittest
@@ -74,6 +75,15 @@ class PresetSender(unittest.TestCase):
 	def test_pickup_text_is_escaped(self):
 		self.use({**PRESET, "sender_address": "1 <b>Road"})
 		self.assertIn("1 &lt;b&gt;Road", self.shipping._preset_sender_text())
+
+	def test_every_translation_row_has_one_source_and_one_target(self):
+		path = Path(__file__).resolve().parents[1] / "erpnext_shipping/translations/zh.csv"
+		with path.open(encoding="utf-8", newline="") as file:
+			self.assertEqual([row for row in csv.reader(file) if row and len(row) not in (2, 3)], [])
+			file.seek(0)
+			rows = {row[0]: row[1] for row in csv.reader(file) if row}
+		hint = "Sender comes from SF settings. Without one there, it follows the pickup address."
+		self.assertTrue(rows[hint].startswith("寄件人"))
 
 	def test_native_field_stays_mandatory_for_other_carriers(self):
 		module, _frappe, setter = load_install()

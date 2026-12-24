@@ -147,7 +147,7 @@ Address,详细地址
 Mobile,手机
 Country and postcode are required.,请填写国家和邮编。
 Looking up postcode,正在反查邮编
-Sender comes from SF settings. Without one there, it follows the pickup address.,寄件人用顺丰国际设置里填的；那里没填就用提货地址。
+"Sender comes from SF settings. Without one there, it follows the pickup address.",寄件人用顺丰国际设置里填的；那里没填就用提货地址。
 SF International Receiver,顺丰国际收件
 SF Country,顺丰国家
 SF Province,顺丰省州
