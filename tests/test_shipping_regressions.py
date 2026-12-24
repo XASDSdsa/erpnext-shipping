@@ -90,8 +90,8 @@ def load_shipping():
 	accounting.register_journal = Mock()
 	for name in (
 		"cancel_order", "create_order", "download_pdf", "get_settings", "is_enabled", "query_order_cancellation",
-		"poll_label", "query_case_orders", "query_order",
-		"query_route", "start_print",
+		"poll_label", "query_case_orders", "query_order", "query_postcode",
+		"query_route", "region_cascade", "start_print",
 	):
 		setattr(client, name, Mock())
 	client.label_pdf = Mock(return_value=None)
@@ -970,7 +970,7 @@ class ShippingRegressions(unittest.TestCase):
 		self.shipping._remember_sf_receiver.assert_not_called()
 		self.shipping.frappe.db.set_value.assert_not_called()
 		self.assertEqual(self.doc.updates, [])
-		for name in ("create_order", "query_order", "start_print"):
+		for name in ("create_order", "query_order", "region_cascade", "query_postcode", "start_print"):
 			getattr(self.shipping, name).assert_not_called()
 
 	def test_partial_booked_form_is_filled_from_shipment_and_settings(self):

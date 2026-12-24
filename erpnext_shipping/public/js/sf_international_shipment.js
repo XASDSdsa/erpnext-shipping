@@ -1901,7 +1901,7 @@ frappe.ui.form.on("Shipment", {
 			callback(r) {
 				const rows = r.message || [];
 				if (!rows.length) {
-					frappe.msgprint(__("No local match for this postcode. Fill in the province and city by hand."));
+					frappe.msgprint(__("No postcode match."));
 					return;
 				}
 				const apply = (row) => {
