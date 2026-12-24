@@ -1186,6 +1186,26 @@ def _defaults_from_shipment(doc, settings, *, remember_receiver=True) -> dict:
 	return form
 
 
+def _net_weight_kg(delivery_notes) -> float:
+	"""Net weight of the goods in Kg, or 0 when any stock line's weight is unknown."""
+	from erpnext.stock.doctype.item.item import get_uom_conv_factor
+
+	total = 0
+	for name in dict.fromkeys(delivery_notes or []):
+		for row in frappe.get_doc("Delivery Note", name).get("items") or []:
+			weight = flt(row.get("total_weight"))
+			if weight <= 0:
+				if frappe.db.get_value("Item", row.get("item_code"), "is_stock_item"):
+					return 0
+				continue
+			uom = row.get("weight_uom")
+			factor = flt(get_uom_conv_factor(uom, "Kg")) if uom else 0
+			if factor <= 0:
+				return 0
+			total += weight * factor
+	return round(total, 3)
+
+
 @frappe.whitelist()
 def get_sf_form_defaults(
 	pickup_from_type=None,
@@ -1231,7 +1251,7 @@ def get_sf_form_defaults(
 	form = {
 		"product_code": DEFAULT_PRODUCT_CODE,
 		"product_name": DEFAULT_PRODUCT_NAME,
-		"total_weight": flt(total_weight) or 0.1,
+		"total_weight": flt(total_weight) or _net_weight_kg(delivery_notes) or 0.1,
 		"parcel_quantity": 1,
 		"sender": sender,
 		"receiver": receiver,
@@ -1245,6 +1265,7 @@ def get_sf_form_defaults(
 		"sender_preset": True,
 		"receiver_remembered": remembered,
 		"goods": goods,
+		"description_of_content": _goods_summary(goods),
 		"source_warehouse": _source_warehouse(goods),
 	}
 

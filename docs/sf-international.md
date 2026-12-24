@@ -38,6 +38,13 @@ and its published test keys; anything that needs the Token stops instead of touc
 the Shipment then needs no pickup address. With an empty address there, the pickup or warehouse Address is used as before.
 Other carriers always need a pickup address.
 
+## From the Delivery Note
+
+The entry is ERPNext's own **Create > Shipment** on a submitted Delivery Note. Choosing SF International on the new
+Shipment fills an empty Description of Content and the net weight in Kg from the Delivery Note. Packaging is not
+included, and 0.1 Kg is used when a stock item has no weight. The carrier is never preselected, because saving with
+SF International books a real order.
+
 ## Schema and migration
 
 The three DocTypes keep their original names and `SF International` module:

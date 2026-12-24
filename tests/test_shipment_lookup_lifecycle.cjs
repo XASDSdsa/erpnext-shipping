@@ -226,3 +226,15 @@ test("active upstream/authentication failures remain visible, with no retry or s
 		assert.equal(Object.keys(h.frm._sf_form_lookups).length, 0);
 	}
 });
+
+test("a new Shipment takes the native description from the Delivery Note unless one is typed", () => {
+	for (const [is_new, typed, expected] of [[true, "", "Chalk × 2"], [true, "Mine", "Mine"], [false, "", ""]]) {
+		const h = harness();
+		h.frm.is_new = () => is_new;
+		h.frm.doc.description_of_content = typed;
+		h.frm.set_value = (field, value) => { h.frm.doc[field] = value; };
+		h.events.sf_load_form(h.frm);
+		h.requests[0].success({ enabled: true, description_of_content: "Chalk × 2" });
+		assert.equal(h.frm.doc.description_of_content, expected);
+	}
+});

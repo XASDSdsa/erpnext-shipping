@@ -1252,6 +1252,11 @@ frappe.ui.form.on("Shipment", {
 				if (!frm.events.sf_is_sf(frm)) return;
 					frm.events.sf_prepare_section(frm);
 				frm.events.sf_replace_tools(frm);
+				// The native required field; the Delivery Note already says what is in the parcel.
+				const contents = r.message?.description_of_content;
+				if (frm.is_new() && contents && !frm.doc.description_of_content) {
+					frm.set_value("description_of_content", contents);
+				}
 				frm.events.sf_render_form(frm, r.message || {});
 				frm.events.sf_paint_status(frm);
 				frm.events.sf_add_interception_buttons(frm);
