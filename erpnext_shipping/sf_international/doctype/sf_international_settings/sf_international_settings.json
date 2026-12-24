@@ -33,6 +33,7 @@
   "section_products",
   "products",
   "section_legacy",
+  "use_open_api",
   "use_test_environment",
   "app_key",
   "app_secret",
@@ -198,38 +199,40 @@
   {
    "fieldname": "section_legacy",
    "fieldtype": "Section Break",
-   "hidden": 1,
    "label": "Open API Credentials"
   },
   {
-   "default": "1",
+   "default": "0",
+   "description": "Book, print, cancel and query freight through SF's official open platform. Off: everything goes through the merchant backend Token.",
+   "fieldname": "use_open_api",
+   "fieldtype": "Check",
+   "label": "Use Official API"
+  },
+  {
+   "default": "0",
    "fieldname": "use_test_environment",
    "fieldtype": "Check",
-   "hidden": 1,
-   "label": "Use Test Environment"
+   "label": "Use Test Environment",
+   "description": "Every call goes to SF's sandbox and no real order is made. Functions that need the Token stop."
   },
   {
    "fieldname": "app_key",
    "fieldtype": "Data",
-   "hidden": 1,
    "label": "App Key"
   },
   {
    "fieldname": "app_secret",
    "fieldtype": "Password",
-   "hidden": 1,
    "label": "App Secret"
   },
   {
    "fieldname": "encoding_aes_key",
    "fieldtype": "Password",
-   "hidden": 1,
    "label": "Encoding AES Key"
   },
   {
    "fieldname": "column_break_legacy",
-   "fieldtype": "Column Break",
-   "hidden": 1
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "pay_month_card",
@@ -271,7 +274,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-09-05 13:20:00.000000",
+ "modified": "2026-12-24 08:30:00.000000",
  "modified_by": "Administrator",
  "module": "SF International",
  "name": "SF International Settings",

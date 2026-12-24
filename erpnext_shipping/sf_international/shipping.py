@@ -25,6 +25,7 @@ from erpnext_shipping.sf_international.client import (
 	download_pdf,
 	get_settings,
 	is_enabled,
+	label_pdf,
 	poll_label,
 	query_case_orders,
 	query_order,
@@ -2225,11 +2226,13 @@ def print_sf_label(shipment_name: str):
 	if stored:
 		sync_current_label(doc, record, stored)
 		return stored
-	order_id = _shipment_order_id(doc)
-	task_id = _print_task_id(start_print(order_id))
-	url, v2token = poll_label(task_id)
-	content = download_pdf(url, v2token)
 	waybill = doc.shipment_id or doc.awb_number or shipment_name
+	content = label_pdf(waybill)
+	if not content:
+		order_id = _shipment_order_id(doc)
+		task_id = _print_task_id(start_print(order_id))
+		url, v2token = poll_label(task_id)
+		content = download_pdf(url, v2token)
 	file_doc = save_file(
 		f"SF-{waybill}.pdf",
 		content,

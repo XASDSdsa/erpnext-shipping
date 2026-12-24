@@ -293,7 +293,7 @@ class WaybillLifecycleTests(unittest.TestCase):
 		shipping.poll_label.return_value = ("https://carrier.example/label.pdf", "token")
 		shipping.download_pdf.return_value = b"test pdf"
 		shipping.save_file.return_value = FakeDoc(file_url="/private/files/SF-generated.pdf")
-		for name in ("query_order", "start_print", "poll_label", "download_pdf", "query_route"):
+		for name in ("query_order", "start_print", "poll_label", "download_pdf", "query_route", "label_pdf"):
 			setattr(self.client, name, getattr(shipping, name))
 		file_manager = types.ModuleType("frappe.utils.file_manager")
 		file_manager.save_file = shipping.save_file

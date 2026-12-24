@@ -17,6 +17,21 @@ Flow tools live in `flow.integrations.erpnext`. They use the provider's
 Delivery Note, recipient, package dimensions and exact carrier request immediately
 before booking. The provider has no Flow imports and does not modify Agents.
 
+## Official open platform and Token
+
+`openapi.py` is SF's official API; `client.py` picks the door. With **Use Official API** on:
+
+| Function | Goes through |
+| --- | --- |
+| Booking | official (`IECS_CREATE_ORDER`); product 198 is not in SF's list and stays on the Token |
+| Label PDF | official (`IECS_PRINT_ORDER`), Token if that fails |
+| Cancellation request | official (`IECS_CANCEL_ORDER`) for labels booked there, Token otherwise |
+| Freight bill | official (`IECS_QUERY_WEIGHT_FREIGHT`); SF leaves amounts empty for monthly accounts, then Token |
+| Cancellation status, order lookup, route, regions and postcodes | Token (no permission) |
+
+A booking is sent through one door only and never repeated through the other. **Use Test Environment** uses SF's sandbox
+and its published test keys; anything that needs the Token stops instead of touching real orders.
+
 ## Schema and migration
 
 The three DocTypes keep their original names and `SF International` module:

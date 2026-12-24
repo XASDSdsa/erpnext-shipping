@@ -18,6 +18,13 @@ Optional x-iuop-userid-mod-10 request header,可选，写入 x-iuop-userid-mod-1
 Declaration Defaults,申报默认值
 Open API Credentials,开放平台凭证
 App Key,App Key
+Use Official API,用顺丰官方接口
+"Book, print, cancel and query freight through SF's official open platform. Off: everything goes through the merchant backend Token.",下单、面单、取消、运费走顺丰官方开放平台。关着就全部走商家后台 Token。
+"Every call goes to SF's sandbox and no real order is made. Functions that need the Token stop.",所有请求发到顺丰沙箱，不会产生真单；要用 Token 的功能会停下。
+The SF test environment is on. This function has no test environment at SF.,顺丰测试环境开着，这个功能顺丰没有测试环境，已停下。
+SF open platform keys are not configured.,顺丰开放平台钥匙没填齐。
+SF open platform login failed ({0}).,连不上顺丰开放平台（{0}）。
+SF open platform login refused [{0}]: {1},顺丰开放平台不认这套钥匙 [{0}]：{1}
 App Secret,App Secret
 Encoding AES Key,Encoding AES Key
 Customer Code,客户编码

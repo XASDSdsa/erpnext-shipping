@@ -94,6 +94,7 @@ def load_shipping():
 		"query_route", "region_cascade", "start_print",
 	):
 		setattr(client, name, Mock())
+	client.label_pdf = Mock(return_value=None)
 	modules = {
 		"frappe": frappe, "frappe.utils": frappe.utils,
 		"frappe.utils.file_manager": file_manager,

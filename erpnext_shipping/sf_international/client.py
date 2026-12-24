@@ -1,4 +1,5 @@
-# SF International IUOP merchant / IECS web APIs.
+# SF International: the official open platform (openapi.py) for whatever this account has permission for,
+# the IUOP merchant / IECS web APIs (Token) for the rest.
 # Spec: IUOP 商家后台 createOrder, queryOrderInfoWeb, printLabel, queryRouteDetailsbyId, queryCaseOrders.
 import json
 import time
@@ -7,6 +8,11 @@ import frappe
 import requests
 from frappe import _
 from frappe.utils.password import get_decrypted_password
+
+try:
+	from . import openapi
+except ImportError:  # loaded on its own by the isolated tests
+	openapi = None
 
 IECS_HOST = "https://http-iecs.sf-international.com"
 IPCS_HOST = "https://iuop-ipcs.trackmeeasy.com"
@@ -43,8 +49,15 @@ def _pms_token(settings=None) -> str:
 	return _password("pms_token") or _password("iuop_token")
 
 
+def _sandbox(settings) -> bool:
+	return bool(openapi and openapi.is_sandbox(settings))
+
+
 def headers(extra: bool = False, settings=None) -> dict:
+	"""Of the merchant backend, which has no test environment: every call that needs a Token stops here in test mode."""
 	settings = settings or get_settings()
+	if _sandbox(settings):
+		frappe.throw(_("The SF test environment is on. This function has no test environment at SF."))
 	token = _token(settings)
 	out = {
 		"Accept": "application/json",
@@ -98,6 +111,13 @@ def _business(payload: dict, need_data: bool = True) -> dict:
 
 def create_order(body: dict) -> dict:
 	settings = get_settings()
+	product = str((body.get("pieceorderBaseInfo") or {}).get("expressType") or "")
+	if openapi and openapi.supports(settings, product):
+		# Chosen before anything is sent. A failed booking is never sent again through the other door: it could book twice.
+		payload = openapi.create_order(body, settings)
+		if not payload["data"].get("trackingNo"):
+			frappe.throw(_("SF International did not return trackingNo."))
+		return payload
 	response = requests.post(
 		f"{IECS_HOST}/sf-express/order/createOrder",
 		json=body,
@@ -119,6 +139,16 @@ def cancel_order(waybill_nos) -> dict:
 	if not nos:
 		frappe.throw(_("SF International waybill number is required to cancel."))
 	settings = get_settings()
+	order_no = _open_order_no(nos[0]) if openapi and len(nos) == 1 else ""
+	if order_no and openapi.credentials(settings):
+		try:
+			return openapi.cancel_order(nos[0], order_no, settings)
+		except openapi.NotAccepted as exc:
+			if _already_cancelled_msg(str(exc).rsplit(": ", 1)[-1]):
+				return {"code": "200", "msg": str(exc), "data": None}
+			if _sandbox(settings):
+				frappe.throw(str(exc))
+			# Cancelling twice does no harm, so the merchant backend may try as well.
 	head = {**headers(extra=True, settings=settings), "Content-Type": "application/json;charset=UTF-8"}
 	last_status = 0
 	for host in (IPCS_HOST, IECS_HOST):
@@ -151,6 +181,28 @@ def cancel_order(waybill_nos) -> dict:
 			_("SF International business error [{0}]: {1}").format(payload.get("code"), _(msg or "Unknown error"))
 		)
 	frappe.throw(_("顺丰取消接口超时（HTTP {0}）。请稍等几秒再点一次「取消面单」，不要整单作废。").format(last_status or 504))
+
+
+def _open_order_no(waybill: str) -> str:
+	"""The customer order number a label was booked with on the open platform, or ""."""
+	row = frappe.db.get_value(
+		"SF Waybill", {"waybill": waybill}, ["name", "carrier_create_payload"], as_dict=True, order_by="creation desc"
+	)
+	return row.name if row and '"sf_channel": "openapi"' in str(row.carrier_create_payload or "") else ""
+
+
+def label_pdf(waybill: str) -> bytes | None:
+	"""The label from the open platform, or None: print it through the merchant backend."""
+	settings = get_settings()
+	if not openapi or not openapi.credentials(settings):
+		return None
+	try:
+		return openapi.label_pdf(str(waybill or "").strip(), settings)
+	except Exception as exc:
+		if _sandbox(settings):
+			frappe.throw(str(exc))
+		frappe.log_error(message=str(exc)[:1000], title="SF open platform label")
+		return None
 
 
 def _already_cancelled_msg(msg: str) -> bool:
@@ -329,6 +381,16 @@ def query_route(order_id) -> dict:
 
 def query_case_orders(waybill: str, begin: str | None = None, end: str | None = None) -> dict:
 	settings = get_settings()
+	if openapi and openapi.credentials(settings):
+		try:
+			bill = openapi.freight(waybill, settings)
+		except Exception as exc:
+			if _sandbox(settings):
+				frappe.throw(str(exc))
+			frappe.log_error(message=str(exc)[:1000], title="SF open platform freight")
+			bill = None
+		if bill or _sandbox(settings):
+			return bill or {"code": "200", "data": {"items": []}}
 	search_time = None
 	if begin and end:
 		begin_s = begin if " " in str(begin) else f"{begin} 00:00:00"

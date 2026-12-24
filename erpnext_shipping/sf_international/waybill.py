@@ -1540,13 +1540,15 @@ def print_replacement_label(shipment, waybill_record):
 	stored = _stored_file_url(record.get("label_url"))
 	if stored:
 		return stored
-	from .client import download_pdf, poll_label, query_order, start_print
-	order_id = record.get("order_id") or _extract_iuop_order_id(query_order(record.waybill))
-	if not order_id:
-		frappe.throw("顺丰没有返回该面单的订单编号，暂时不能打印。")
-	task_id = _print_task_id(start_print(order_id))
-	url, token = poll_label(task_id)
-	content = download_pdf(url, token)
+	from .client import download_pdf, label_pdf, poll_label, query_order, start_print
+	content = label_pdf(record.waybill)
+	if not content:
+		order_id = record.get("order_id") or _extract_iuop_order_id(query_order(record.waybill))
+		if not order_id:
+			frappe.throw("顺丰没有返回该面单的订单编号，暂时不能打印。")
+		task_id = _print_task_id(start_print(order_id))
+		url, token = poll_label(task_id)
+		content = download_pdf(url, token)
 	from frappe.utils.file_manager import save_file
 	# SF Waybill rows are immutable and intentionally grant no direct file-write
 	# permission.  Attach the generated PDF to the authorized parent Shipment;
