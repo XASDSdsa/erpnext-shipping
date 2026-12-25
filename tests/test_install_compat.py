@@ -112,5 +112,24 @@ class InstallCompatibilityTests(unittest.TestCase):
 		self.assertFalse((ROOT / "sf_international/manual_shipping_install.py").exists())
 
 
+	def test_logistics_section_comes_first_and_running_again_keeps_the_order(self):
+		module, frappe, make_property_setter = load_install()
+		names = ["heading_pickup_from", "pickup", "shipment_information_section", "service_provider", "sf_logistics_column",
+			"manual_shipping_end", "status", "sf_actions_section", "sf_actions_html", "carrier"]
+		meta = lambda order: types.SimpleNamespace(fields=[types.SimpleNamespace(fieldname=name) for name in order])
+		frappe.get_meta.return_value = meta(names)
+		with patch.dict(sys.modules, module._test_modules):
+			module.ensure_logistics_section()
+			call = make_property_setter.call_args_list[0]
+			order = module.json.loads(call.args[3])
+			self.assertEqual(call.args[2], "field_order")
+			self.assertEqual(order[:6], list(module.LOGISTICS_FIELDS))
+			self.assertEqual(order[6:], ["manual_shipping_end", "carrier", "heading_pickup_from", "pickup"])
+			make_property_setter.reset_mock()
+			frappe.get_meta.return_value = meta(order)
+			module.ensure_logistics_section()
+		self.assertNotIn("field_order", [call.args[2] for call in make_property_setter.call_args_list])
+
+
 if __name__ == "__main__":
 	unittest.main()

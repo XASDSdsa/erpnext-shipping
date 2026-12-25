@@ -23,6 +23,9 @@ function harness(doc = {}) {
 		doc: { name: "SHIP-1", docstatus: 0, service_provider: "顺丰国际", ...doc },
 		events: h.events, dirty_now: false,
 		is_new: () => false, is_dirty: () => h.frm.dirty_now,
+		page: { clear_primary_action() { h.primary_cleared = true; } },
+		dashboard: { clear_headline() { h.headlines = []; }, set_headline(text) { (h.headlines ||= []).push(text); } },
+		reload_doc() { h.reloads = (h.reloads || 0) + 1; },
 		async save() { h.saves += 1; h.frm.dirty_now = !!h.save_fails; },
 		fields_dict: { heading_pickup_from: {}, parcels_section: {}, shipment_details_section: {} },
 		set_df_property(name, _prop, value) { h.hidden[name] = value; },
@@ -46,7 +49,7 @@ test("every value the form reads has a control, and the sender is locked", () =>
 	for (const [key, df] of keys) assert.equal(df.sf_locked, key.startsWith("j-"), key);
 });
 
-test("the order button is only on an unbooked saved SF draft", () => {
+test("the order button is only on an unbooked SF draft, saved or not", () => {
 	for (const [doc, expected] of [
 		[{}, 1], [{ docstatus: 1 }, 0], [{ shipment_id: "SF1" }, 0], [{ service_provider: "DHL" }, 0],
 		[{ sf_waybill_pending_record: "WB-1" }, 0], [{ sf_intercept_status: "x" }, 0],
@@ -58,7 +61,47 @@ test("the order button is only on an unbooked saved SF draft", () => {
 	const h = harness();
 	h.frm.is_new = () => true;
 	h.events.sf_add_order_button(h.frm);
-	assert.equal(h.buttons.length, 0);
+	assert.equal(h.buttons.length, 1);
+});
+
+test("nothing of the last Shipment reaches the next one", () => {
+	const h = harness({ shipment_id: "SF1" });
+	h.events.sf_reset_for_doc(h.frm);
+	Object.assign(h.frm, { _sf_existing_waybill: "SF1", _sf_entry_mode: "booked", _sf_data: {}, _sf_user_edited: true });
+	h.events.sf_reset_for_doc(h.frm);
+	assert.equal(h.frm._sf_existing_waybill, "SF1");
+	h.frm.doc = { name: "new-1", docstatus: 0, service_provider: "顺丰国际" };
+	h.frm.fields_dict = {};
+	h.events.sf_host = () => ({ length: 0, find: () => ({ val() {} }) });
+	h.events.sf_apply_existing_waybill(h.frm);
+	assert.equal(h.frm.doc.shipment_id, undefined);
+	for (const key of ["_sf_existing_waybill", "_sf_entry_mode", "_sf_data", "_sf_user_edited"]) assert.equal(h.frm[key], null);
+});
+
+test("typed values are kept on an unsaved document only", () => {
+	const h = harness({ sf_form_json: '{"total_weight":"0.5"}' });
+	assert.deepEqual({ ...h.events.sf_typed_form(h.frm) }, {});
+	h.frm.dirty_now = true;
+	assert.equal(h.events.sf_typed_form(h.frm).total_weight, "0.5");
+	h.frm.doc.shipment_id = "SF1";
+	assert.deepEqual({ ...h.events.sf_typed_form(h.frm) }, {});
+});
+
+test("one next step: order before submit, submit once the waybill is there", () => {
+	let h = harness();
+	h.events.sf_show_next_step(h.frm);
+	assert.deepEqual([h.buttons.length, h.primary_cleared, h.headlines.length], [1, true, 1]);
+	h = harness({ shipment_id: "SF1" });
+	h.events.sf_show_next_step(h.frm);
+	assert.deepEqual([h.buttons.length, h.primary_cleared, h.headlines.length], [0, undefined, 1]);
+});
+
+test("a submitted Shipment with a number cannot be turned into an SF one", () => {
+	const h = harness({ docstatus: 1, shipment_id: "X1" });
+	h.frm.fields_dict = {};
+	h.events.service_provider(h.frm);
+	assert.equal(h.reloads, 1);
+	assert.equal(h.calls.length, 0);
 });
 
 test("ordering saves first, asks, and only then calls the server", async () => {

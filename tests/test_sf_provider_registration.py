@@ -45,7 +45,7 @@ def test_provider_registration_has_single_owner_and_no_foreign_overrides():
 
 def test_field_contract_keeps_history_and_supports_runtime_freight_states():
     fields = json.loads((ROOT / "erpnext_shipping/sf_international/custom_fields.json").read_text())
-    assert sum(len(rows) for rows in fields.values()) == 42
+    assert sum(len(rows) for rows in fields.values()) == 43
     shipment = {row["fieldname"]: row for row in fields["Shipment"]}
     assert shipment["sf_intercept_assigned_to"]["hidden"] == 1
     assert set(shipment["sf_freight_status"]["options"].splitlines()) == {

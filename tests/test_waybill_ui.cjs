@@ -225,9 +225,7 @@ const labelForm = {
 };
 assert.equal(events.sf_current_label_url(labelForm), "/private/files/current-label.pdf");
 events.sf_render_form(labelForm, { enabled: true, products: [], form: {} });
-assert.equal((host.markup.match(/data-sf-open-label="1"/g) || []).length, 1);
-assert.doesNotMatch(host.markup, /data-sf-action="print"/);
-assert.match(host.markup, /current-label\.pdf/);
+assert.doesNotMatch(host.markup, /current-label\.pdf|data-sf-action="(print|dispatch)"/, "the label button is the page's own, once");
 const labelHistory = events.sf_waybill_replacement_html(labelForm, events.sf_waybill_records(labelForm), false, false);
 assert.doesNotMatch(labelHistory, /current-label\.pdf/);
 assert.doesNotMatch(labelHistory, /data-sf-waybill-action="track" data-sf-waybill-record="ROW-OLD"/);
@@ -243,8 +241,6 @@ const unprintedForm = {
 	doc: { ...labelForm.doc, sf_label_url: "", __onload: { sf_waybills: [] } },
 };
 events.sf_render_form(unprintedForm, { enabled: true, products: [], form: {} });
-assert.match(host.markup, /data-sf-action="print"/);
-assert.doesNotMatch(host.markup, /data-sf-open-label/);
 events.sf_print(unprintedForm);
 events.sf_print(unprintedForm);
 assert.equal(calls.length, previousCalls + 1, "an in-flight label request is not duplicated");

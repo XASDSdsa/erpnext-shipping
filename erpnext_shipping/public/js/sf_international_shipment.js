@@ -5,9 +5,11 @@ erpnext.shipment.register_carrier("sf_international", {
 		return ["sf international", "sf", "顺丰国际", "国际顺丰", "sf国际", "sf global", "sfglobal"].includes(value);
 	},
 	owns_api_ui: true,
-	hidden_fields: ["shipment_id", "shipment_amount", "carrier", "carrier_service", "awb_number", "tracking_url"],
+	hidden_fields: ["shipment_id", "shipment_amount", "carrier", "carrier_service", "awb_number", "tracking_url",
+		// The SF form shows these facts itself.
+		"tracking_status", "tracking_status_info", "transport_status_display", "freight_status_display",
+		"interception_status_display", "label_replacement_display"],
 	lock_service_provider: (frm) => !!frm.doc.shipment_id,
-	single_column_information: true,
 });
 
 frappe.ui.form.on("Shipment", {
@@ -16,6 +18,7 @@ frappe.ui.form.on("Shipment", {
 	},
 
 	refresh(frm) {
+		frm.events.sf_reset_for_doc(frm);
 		frm.events.sf_prepare_section(frm);
 		if (!frm.events.sf_is_sf(frm)) {
 			if (frm._sf_form_active) frm.events.sf_clear_form(frm);
@@ -27,7 +30,7 @@ frappe.ui.form.on("Shipment", {
 		frm.events.sf_add_interception_buttons(frm);
 		frm.events.sf_add_freight_accounting_buttons(frm);
 		frm.events.sf_add_waybill_replacement_buttons(frm);
-		frm.events.sf_add_order_button(frm);
+		frm.events.sf_show_next_step(frm);
 	},
 
 	before_save(frm) {
@@ -42,8 +45,15 @@ frappe.ui.form.on("Shipment", {
 	},
 
 	service_provider(frm) {
+		frm.events.sf_reset_for_doc(frm);
 		frm.events.sf_prepare_section(frm);
 		if (frm.events.sf_is_sf(frm)) {
+			// A submitted Shipment's number belongs to the carrier that issued it; SF has no record of it.
+			if (cint(frm.doc.docstatus) === 1 && (frm.doc.shipment_id || frm.doc.awb_number)) {
+				frappe.msgprint(__("This Shipment is already submitted with a waybill, so its carrier cannot be changed."));
+				frm.reload_doc();
+				return;
+			}
 			frm.events.sf_replace_tools(frm);
 			frm.events.sf_load_form(frm);
 		} else if (frm._sf_form_active) {
@@ -94,10 +104,6 @@ frappe.ui.form.on("Shipment", {
 		if (!frm.events.sf_is_sf(frm) || frm.doc.shipment_id) {
 			return;
 		}
-		const $host = frm.events.sf_host(frm);
-		if ($host && $host.find(".sf-form").length) {
-			frm._sf_keep_form = frm.events.sf_read_form(frm);
-		}
 		frm.events.sf_load_form(frm);
 	},
 
@@ -109,24 +115,48 @@ frappe.ui.form.on("Shipment", {
 		if (!frm.events.sf_is_sf(frm) || frm.doc.shipment_id) {
 			return;
 		}
-		const $host = frm.events.sf_host(frm);
-		if ($host && $host.find(".sf-form").length) {
-			frm._sf_keep_form = frm.events.sf_read_form(frm);
-			if (frm._sf_keep_form) {
-				delete frm._sf_keep_form.receiver;
-			}
+		// Another address means another recipient; everything else typed so far stays.
+		const typed = frm.events.sf_typed_form(frm);
+		if (typed.receiver) {
+			delete typed.receiver;
+			frm.doc.sf_form_json = JSON.stringify(typed);
 		}
 		frm.events.sf_load_form(frm);
 	},
 
+	// Frappe reuses one form object for every Shipment. What belongs to the last one must not reach this one.
+	sf_reset_for_doc(frm) {
+		if (frm._sf_doc_name === frm.doc.name) return;
+		frm._sf_doc_name = frm.doc.name;
+		if (frm._sf_booking_timer) clearTimeout(frm._sf_booking_timer);
+		frm.events.sf_replacement_edit_guard(frm, false);
+		for (const key of ["_sf_entry_mode", "_sf_existing_waybill", "_sf_user_edited", "_sf_data", "_sf_replacement_draft",
+			"_sf_replacement_submitting", "_sf_waybill_records", "_sf_booking_checks"]) frm[key] = null;
+	},
+
+	// Typed values live on the document, so they survive a mode switch, a carrier switch and leaving the page.
+	sf_stash_form(frm) {
+		if (frm._sf_replacement_draft || frm.doc.shipment_id || frm.doc.awb_number) return;
+		const form = frm.events.sf_read_form(frm);
+		form.entry_mode = frm._sf_entry_mode === "existing" ? "existing" : "create";
+		if (form.entry_mode === "create") form.existing_waybill = "";
+		frm.doc.sf_form_json = JSON.stringify(form);
+	},
+
+	sf_typed_form(frm) {
+		if (frm.doc.shipment_id || frm.doc.awb_number || !(frm.is_new() || frm.is_dirty())) return {};
+		return frm.events.sf_saved_order(frm);
+	},
+
 	sf_apply_existing_waybill(frm) {
+		frm.events.sf_reset_for_doc(frm);
 		if (!frm.events.sf_is_sf(frm) || (frm.doc.shipment_id && !frm.is_new())) {
 			return;
 		}
 		const $host = frm.events.sf_host(frm);
 		const typed = (
 			($host && $host.find("[data-sf-existing-waybill]").val()) ||
-			frm._sf_existing_waybill ||
+			(frm._sf_entry_mode !== "create" && frm._sf_existing_waybill) ||
 			""
 		)
 			.toString()
@@ -147,8 +177,10 @@ frappe.ui.form.on("Shipment", {
 		// SF owns only its extension fields. Native layout uses the registered capabilities.
 		const is_sf = frm.events.sf_is_sf(frm);
 		if (frm.fields_dict.sf_interception_section) {
-			frm.set_df_property("sf_interception_section", "hidden", is_sf && !frm.is_new() ? 0 : 1);
+			frm.set_df_property("sf_interception_section", "hidden",
+				is_sf && !frm.is_new() && (frm.doc.shipment_id || frm.doc.awb_number || frm.doc.sf_intercept_status) ? 0 : 1);
 		}
+
 		for (const fieldname of [
 			"sf_freight_status", "sf_freight_accounting_status", "sf_freight_query_status",
 			"sf_freight_accounting_hold", "sf_iuop_order_id", "sf_active_waybill_record",
@@ -164,7 +196,9 @@ frappe.ui.form.on("Shipment", {
 	sf_clear_form(frm) {
 		frm._sf_form_active = false;
 		clearTimeout(frm._sf_estimate_timer);
+		clearTimeout(frm._sf_booking_timer);
 		frm._sf_group = null;
+		frm.remove_custom_button(__("Place SF Order"));
 		frm.events.sf_toggle_native_sections(frm, false);
 		frm.events.sf_cancel_form_lookups(frm);
 		// Invalidate a pending waybill request when the carrier form is replaced.
@@ -530,7 +564,13 @@ frappe.ui.form.on("Shipment", {
 		} else if (can_operate && !shipped) {
 			action = `<button type="button" class="btn btn-default btn-sm" disabled title="${frappe.utils.escape_html(__("Before shipping, first obtain exact SF cancellation confirmation for the old label."))}">${__("Create replacement waybill after SF cancellation")}</button><p class="text-muted sf-waybill-hint">${__("Before shipping, first obtain exact SF cancellation confirmation for the old label.")}</p>`;
 		}
-		return `<div class="sf-waybill-replacement-panel"><div class="sf-waybill-title">${__("Waybill Replacement")}</div><p class="text-muted sf-waybill-hint">${__("The old waybill and its freight history are kept.")} ${__("The replacement is not a cancellation.")}</p>${current_waybill ? `<div class="sf-waybill-current">${__("Current Waybill")}: <strong>${frappe.utils.escape_html(current_waybill)}</strong></div>` : ""}${history}<div class="sf-waybill-actions">${action}</div></div>`;
+		const notes = `<p class="text-muted sf-waybill-hint">${__("The old waybill and its freight history are kept.")} ${__("The replacement is not a cancellation.")}</p>`;
+		if (current && rows.length === 1 && !frm._sf_replacement_draft && !loading) {
+			// One waybill and nothing under way: its number is already shown above, and replacing it is the exception.
+			return `<div class="sf-waybill-replacement-panel">${frm.events.sf_saved_tracking_history_html(frm, current)}
+				<details class="sf-waybill-replace"><summary>${__("Waybill Replacement")}</summary>${notes}<div class="sf-waybill-actions">${action}</div></details></div>`;
+		}
+		return `<div class="sf-waybill-replacement-panel"><div class="sf-waybill-title">${__("Waybill Replacement")}</div>${notes}${current_waybill ? `<div class="sf-waybill-current">${__("Current Waybill")}: <strong>${frappe.utils.escape_html(current_waybill)}</strong></div>` : ""}${history}<div class="sf-waybill-actions">${action}</div></div>`;
 	},
 
 	sf_bind_waybill_actions(frm, $host) {
@@ -1157,15 +1197,16 @@ frappe.ui.form.on("Shipment", {
 		// ERPNext Shipping checks owns_api_ui before creating its controls.
 		// Refresh this extension's own controls without changing another app's events.
 		["Print Shipping Label", "Open Shipping Label", "Print Label and Ship"].forEach((label) => {
-			frm.remove_custom_button(__(label), __("Tools"));
+			frm.remove_custom_button(__(label));
 		});
-		if (!frm.doc.shipment_id || frm.events.sf_is_cancelled(frm)
+		// The server prints only for a submitted Shipment.
+		if (!frm.doc.shipment_id || cint(frm.doc.docstatus) !== 1 || frm.events.sf_is_cancelled(frm)
 			|| frm.events.sf_label_cancelled(frm) || frm.doc.sf_intercept_status) return;
 		if (frm.events.sf_waiting_to_ship(frm)) {
-			frm.add_custom_button(__("Print Label and Ship"), () => frm.events.sf_dispatch(frm), __("Tools"));
+			frm.add_custom_button(__("Print Label and Ship"), () => frm.events.sf_dispatch(frm))?.addClass?.("btn-primary");
 		} else {
 			frm.add_custom_button(__(frm.events.sf_current_label_url(frm) ? "Open Shipping Label" : "Print Shipping Label"),
-				() => frm.events.sf_print(frm), __("Tools"));
+				() => frm.events.sf_print(frm));
 		}
 	},
 
@@ -1262,7 +1303,7 @@ frappe.ui.form.on("Shipment", {
 					frm.set_value("description_of_content", contents)?.then(() => frm.events.sf_toggle_native_sections(frm, !!frm._sf_group));
 				}
 				frm.events.sf_render_form(frm, r.message || {});
-				frm.events.sf_add_order_button(frm);
+				frm.events.sf_show_next_step(frm);
 				frm.events.sf_paint_status(frm);
 				frm.events.sf_add_interception_buttons(frm);
 				frm.events.sf_add_freight_accounting_buttons(frm);
@@ -1410,7 +1451,7 @@ frappe.ui.form.on("Shipment", {
 				],
 				[field("hscode", __("HS Code"), "hscode", stored.hs_code)],
 			),
-			section(""),
+			section("", { hidden: locked ? 1 : 0 }),
 			{ fieldtype: "Data", fieldname: "fee", label: __("Estimated Freight"), read_only: 1, default: __("Fill in the form to see the estimate.") },
 		];
 	},
@@ -1420,10 +1461,13 @@ frappe.ui.form.on("Shipment", {
 		const group = new frappe.ui.FieldGroup({ fields, body: $body, no_submit_on_enter: true });
 		group.make();
 		frm._sf_group = group;
+		frm._sf_form_locked = !!context.locked;
 		for (const df of fields) {
 			const control = group.fields_dict[df.fieldname];
 			if (!df.sf_key) continue;
 			control.set_input(df.sf_value);
+			// An unknown number is empty, not a zero that looks filled in.
+			if (df.fieldtype === "Float" && !flt(df.sf_value)) control.$input.val("");
 			control.$input.attr(`data-sf-${df.sf_key}`, "").prop("disabled", !!df.sf_locked);
 			if (df.sf_list) {
 				control.$input.attr("list", df.sf_list).after($("<datalist></datalist>").attr("id", df.sf_list));
@@ -1435,12 +1479,16 @@ frappe.ui.form.on("Shipment", {
 		}
 		$body.on("input change", "input, select", () => {
 			frm._sf_user_edited = true;
+			frm.events.sf_stash_form(frm);
 			// A saved draft must offer Save again; the values live outside the DocType's own fields.
 			if (!frm.is_new() && !frm._sf_replacement_draft && !frm.is_dirty()) frm.dirty();
 			frm.events.sf_schedule_estimate(frm);
 		});
 		$body.on("change", "[data-sf-d-postcode]", () => frm.events.sf_autofill_us_postcode(frm));
-		$body.on("change", "[data-sf-d-country]", () => frm.events.sf_toggle_lookup(frm));
+		$body.on("change", "[data-sf-d-country]", () => {
+			frm.events.sf_toggle_lookup(frm);
+			frm.events.sf_autofill_us_postcode(frm);
+		});
 		frm.events.sf_schedule_estimate(frm);
 	},
 
@@ -1468,16 +1516,23 @@ frappe.ui.form.on("Shipment", {
 	sf_autofill_us_postcode(frm) {
 		const $host = frm.events.sf_host(frm);
 		const post_code = String($host.find("[data-sf-d-postcode]").val() || "").trim();
+		const hint = (text) => frm._sf_group?.fields_dict.d_postcode?.set_description(text);
+		hint("");
 		if ($host.find("[data-sf-d-country]").val() !== "US" || !/^\d{5}(-\d{4})?$/.test(post_code)) return;
 		frm.events.sf_form_lookup(frm, "d:postcode", {
 			method: "erpnext_shipping.sf_international.shipping.lookup_sf_postcode",
 			args: { country_code: "US", post_code },
 			callback(r) {
 				const rows = r.message || [];
-				if (rows.length !== 1 || String($host.find("[data-sf-d-postcode]").val() || "").trim() !== post_code) return;
+				if (String($host.find("[data-sf-d-postcode]").val() || "").trim() !== post_code) return;
+				if (rows.length !== 1) {
+					hint(__("SF does not know this postcode. Check it, or fill in the state and city yourself."));
+					return;
+				}
 				frm.events.sf_set_input(frm, "d-province", rows[0].province);
 				frm.events.sf_set_input(frm, "d-city", rows[0].city);
 				frm.events.sf_set_input(frm, "d-county", rows[0].county || "");
+				frm.events.sf_stash_form(frm);
 				frm.events.sf_schedule_estimate(frm);
 			},
 		});
@@ -1490,7 +1545,7 @@ frappe.ui.form.on("Shipment", {
 
 	sf_estimate(frm) {
 		const fee = frm._sf_group?.fields_dict.fee;
-		if (!fee || !frm.events.sf_is_sf(frm) || !frm.events.sf_host(frm).find("[data-sf-product]").length) return;
+		if (!fee || frm._sf_form_locked || !frm.events.sf_is_sf(frm) || !frm.events.sf_host(frm).find("[data-sf-product]").length) return;
 		const form = frm.events.sf_read_form(frm);
 		const to = form.receiver;
 		if (!to.country || !to.post_code || !to.city || !flt(form.total_weight) || !form.ename || !flt(form.declared_value)) {
@@ -1529,7 +1584,7 @@ frappe.ui.form.on("Shipment", {
 
 	sf_can_place_order(frm) {
 		const doc = frm.doc;
-		return frm.events.sf_is_sf(frm) && !frm.is_new() && cint(doc.docstatus) === 0 && !doc.shipment_id && !doc.awb_number
+		return frm.events.sf_is_sf(frm) && cint(doc.docstatus) === 0 && !doc.shipment_id && !doc.awb_number
 			&& !doc.sf_waybill_pending_record && !doc.sf_intercept_status && doc.status !== "已取消发货"
 			&& frm._sf_entry_mode !== "existing";
 	},
@@ -1539,12 +1594,56 @@ frappe.ui.form.on("Shipment", {
 		frm.remove_custom_button(label);
 		if (!frm.events.sf_can_place_order(frm)) return;
 		frm.add_custom_button(label, () => frm.events.sf_place_order(frm))?.addClass("btn-primary");
-		frm.dashboard?.set_headline(__("Saved as a draft. Nothing has been ordered from SF yet."));
+	},
+
+	// One next step at a time: place the order, then submit, then print and ship.
+	sf_show_next_step(frm) {
+		frm.events.sf_add_order_button(frm);
+		if (!frm.events.sf_is_sf(frm) || frm.is_new() || cint(frm.doc.docstatus) !== 0) return;
+		const waybill = frm.doc.shipment_id || frm.doc.awb_number;
+		// Submitting without a waybill is refused by the server, so it is not offered.
+		if (!waybill && !frm.is_dirty()) frm.page.clear_primary_action();
+		frm.dashboard.clear_headline();
+		if (waybill) {
+			frm.dashboard.set_headline(__("SF waybill {0} is ready. Submit, then print the label.", [frappe.utils.escape_html(waybill)]));
+		} else if (frm.events.sf_can_place_order(frm)) {
+			frm.dashboard.set_headline(__("Saved as a draft. Nothing has been ordered from SF yet."));
+		}
+	},
+
+	sf_release_booking(frm) {
+		frappe.prompt([{ fieldname: "note", fieldtype: "Small Text", label: __("What SF's site shows for this order"), reqd: 1 }], (values) => {
+			frappe.call({
+				method: "erpnext_shipping.sf_international.waybill.release_unanswered_booking",
+				type: "POST",
+				args: { shipment: frm.doc.name, note: values.note },
+				freeze: true,
+				callback(r) {
+					if (!r.exc) frm.reload_doc();
+				},
+			});
+		}, __("Checked at SF, reopen the form"));
+	},
+
+	// The order is placed by a background job; bring its result in without asking for a manual refresh.
+	sf_wait_for_booking(frm) {
+		clearTimeout(frm._sf_booking_timer);
+		frm._sf_booking_checks = (frm._sf_booking_checks || 0) + 1;
+		if (frm._sf_booking_checks > 40) return;
+		const name = frm.doc.name;
+		frm._sf_booking_timer = setTimeout(async () => {
+			const here = () => frm.doc.name === name && frappe.get_route()[2] === name;
+			if (!here()) return;
+			const r = await frappe.db.get_value("Shipment", name, ["shipment_id", "sf_waybill_replacement_status"]);
+			if (!here()) return;
+			if (r.message?.shipment_id || r.message?.sf_waybill_replacement_status !== "创建中") frm.reload_doc();
+			else frm.events.sf_wait_for_booking(frm);
+		}, 3000);
 	},
 
 	async sf_place_order(frm) {
 		const missing = (frm._sf_group?.fields_list || [])
-			.filter((field) => field.df.reqd && field.df.sf_key && !String(field.$input.val() || "").trim())
+			.filter((field) => field.df.reqd && field.df.sf_key && !(field.df.fieldtype === "Float" ? flt(field.$input.val()) : String(field.$input.val() || "").trim()))
 			.map((field) => frappe.utils.escape_html(field.df.label));
 		if (missing.length) {
 			frappe.msgprint({ title: __("Missing Values Required"), indicator: "orange",
@@ -1552,9 +1651,9 @@ frappe.ui.form.on("Shipment", {
 			return;
 		}
 		const fee = frm._sf_group?.fields_dict.fee?.value || "";
-		if (frm.is_dirty()) {
+		if (frm.is_new() || frm.is_dirty()) {
 			await frm.save();
-			if (frm.is_dirty()) return;
+			if (frm.is_new() || frm.is_dirty()) return;
 		}
 		const form = frm.events.sf_saved_order(frm);
 		const to = form.receiver || {};
@@ -1610,22 +1709,8 @@ frappe.ui.form.on("Shipment", {
 		stored.sender = { ...((frm._sf_data.form || {}).sender || {}) };
 		stored.receiver = { ...((frm._sf_data.form || {}).receiver || {}) };
 		const replacement_draft = frm._sf_replacement_draft || null;
-		const kept = frm._sf_keep_form;
-		frm._sf_keep_form = null;
-		if (kept) {
-			stored.receiver = kept.receiver || stored.receiver;
-			stored.product_name = kept.product_name || stored.product_name;
-			stored.product_code = kept.product_code || stored.product_code;
-			stored.ename = kept.ename || stored.ename;
-			stored.cname = kept.cname || stored.cname;
-			stored.hs_code = kept.hs_code || stored.hs_code;
-			stored.declared_value = kept.declared_value || stored.declared_value;
-			stored.declared_currency = kept.declared_currency || stored.declared_currency;
-			stored.parcel_quantity = kept.parcel_quantity || stored.parcel_quantity;
-			stored.total_weight = kept.total_weight || stored.total_weight;
-			stored.existing_waybill = kept.existing_waybill || stored.existing_waybill;
-			for (const key of ["length", "width", "height", "is_battery"]) stored[key] = kept[key] || stored[key];
-		}
+		const typed = frm.events.sf_typed_form(frm);
+		Object.assign(stored, typed, { sender: stored.sender, receiver: { ...stored.receiver, ...(typed.receiver || {}) } });
 		const cancelled = frm.events.sf_is_cancelled(frm);
 		const replacement_editing = !!(booked && replacement_draft && !cancelled);
 		frm.events.sf_replacement_edit_guard(frm, replacement_editing);
@@ -1668,23 +1753,27 @@ frappe.ui.form.on("Shipment", {
 		const entry_mode = frm._sf_entry_mode === "existing" ? "existing" : "create";
 		const choose_mode = !booked && !booking_pending && !booking_uncertain && !labelCancelled && !cancelled;
 		const show_create_form = choose_mode && entry_mode === "create";
-		const show_details = show_create_form || replacement_editing;
+		// The same form stays in view after ordering, read-only: it is what SF was told.
+		const show_sent = locked && !cancelled && !!(stored.receiver.contact || stored.receiver.address);
+		const show_details = show_create_form || replacement_editing || show_sent;
 		const details_html = show_details ? "<div data-sf-details></div>" : "";
 		// SF refused the last attempt outright, so nothing was created and the draft can be corrected.
 		const refused = show_create_form && !booking_status ? String(frm.doc.sf_waybill_replacement_note || "").trim() : "";
 		frm._sf_group = null;
-		frm.events.sf_toggle_native_sections(frm, show_create_form);
+		frm.events.sf_toggle_native_sections(frm, show_create_form || show_sent);
 		$host.html(`
 			<div class="sf-form">
 				${
 					booking_pending
-						? `<div class="sf-result"><strong>${__("Creating SF waybill")}</strong><div>${__("SF waybill creation is in progress. Refresh this Shipment after the background task finishes.")}</div><button type="button" class="btn btn-default btn-sm" data-sf-action="refresh">${__("Refresh Shipment")}</button></div>`
+						? `<div class="sf-result"><strong>${__("Creating SF waybill")}</strong><div>${__("SF is creating the waybill. The number appears here by itself.")}</div><button type="button" class="btn btn-default btn-sm" data-sf-action="refresh">${__("Refresh Shipment")}</button></div>`
 						: booking_uncertain
-						? `<div class="sf-result"><strong>${__("SF waybill creation failed")}</strong><div>${__("SF waybill creation needs verification. Check the waybill history before retrying.")}</div><button type="button" class="btn btn-default btn-sm" data-sf-action="refresh">${__("Refresh Shipment")}</button></div>`
+						? `<div class="sf-result"><strong>${__("SF did not answer, so the order may or may not exist.")}</strong><div>${__("Look for this order on SF's own site first. Then reopen this form: order again if it is not there, or enter its number under Use existing SF waybill.")}</div>${
+								frm.doc.sf_waybill_replacement_note ? `<div class="text-muted">${frappe.utils.escape_html(frm.doc.sf_waybill_replacement_note)}</div>` : ""
+							}<button type="button" class="btn btn-default btn-sm" data-sf-action="release">${__("Checked at SF, reopen the form")}</button></div>`
 						: booked
 						? `<div class="sf-result">${__("SF Waybill")}: <strong>${frappe.utils.escape_html(
 									booked_waybill
-								)}</strong><div>${__("Shipment Status")}: ${frappe.utils.escape_html(__(frm.doc.status || ""))}</div><div>${frappe.utils.escape_html(freight)}</div></div>`
+								)}</strong><div>${frappe.utils.escape_html(freight)}</div></div>`
 							: labelCancelled
 							? `<p class="text-muted sf-hint">${__(
 									"SF label cancelled. The shipment and original waybill are kept."
@@ -1697,7 +1786,7 @@ frappe.ui.form.on("Shipment", {
 								show_create_form
 									? `<p class="text-muted sf-hint">${__(
 											"Saving keeps a draft. SF gets the order only when you press Place SF Order."
-										)}</p>${refused ? `<p class="text-danger">${frappe.utils.escape_html(refused)}</p>` : ""}`
+										)}</p>${refused ? `<p class="text-danger">${__("SF refused this order: {0}", [frappe.utils.escape_html(refused)])}</p>` : ""}`
 									: `<p class="text-muted sf-hint">${__(
 											"Enter the existing SF International waybill, then Save and Submit. No customs form is needed."
 										)}</p>
@@ -1719,22 +1808,6 @@ frappe.ui.form.on("Shipment", {
 					${
 						booked && !replacement_editing
 							? `<div class="sf-actions">
-									${
-										label_url
-											? `<a class="btn btn-primary btn-sm" data-sf-open-label="1" href="${frappe.utils.escape_html(
-													frappe.urllib.get_full_url(label_url)
-												)}" target="_blank" rel="noopener">${__("Open Shipping Label")}</a>`
-											: ""
-									}
-									${
-										cancelled || labelCancelled || frm.doc.sf_intercept_status ? "" : waiting
-											? `<button type="button" class="btn btn-primary btn-sm" data-sf-action="dispatch">${__(
-													"Print Label and Ship"
-												)}</button>`
-											: label_url ? "" : `<button type="button" class="btn btn-default btn-sm" data-sf-action="print">${__(
-													"Print Shipping Label"
-												)}</button>`
-									}
 									<button type="button" class="btn btn-default btn-sm" data-sf-action="track">${__(
 										"Query Tracking"
 									)}</button>
@@ -1747,6 +1820,7 @@ frappe.ui.form.on("Shipment", {
 							: ""
 					}
 				${booked ? `<div class="sf-waybill-replacement-slot">${frm.events.sf_waybill_replacement_html(frm, frm.events.sf_waybill_records(frm), false, false)}</div>` : ""}
+				${show_sent ? details_html : ""}
 				${replacement_editing ? `<div class="sf-replacement-editor">
 					<div class="sf-replacement-edit-hint">
 						<div class="sf-subtitle">${replacement_draft.shipped ? __("Create new waybill as replacement") : __("Unshipped: recreate waybill")}</div>
@@ -1782,7 +1856,7 @@ frappe.ui.form.on("Shipment", {
 				.sf-transport-result { margin: 0 0 12px; }
 				.sf-transport-details { margin-top: 4px; overflow-wrap: anywhere; }
 				.sf-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-				.sf-waybill-replacement-panel { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-color, var(--dark-border-color, #d1d8dd)); }
+				.sf-waybill-replacement-panel { margin: 8px 0 16px; }
 				.sf-waybill-title { font-weight: 600; margin: 0 0 8px; }
 				.sf-waybill-current { margin: 0 0 8px; }
 				.sf-waybill-history { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; }
@@ -1791,7 +1865,7 @@ frappe.ui.form.on("Shipment", {
 				.sf-waybill-history-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 				.sf-waybill-history-details { margin-top: 4px; color: var(--text-muted); font-size: var(--text-sm, 12px); overflow-wrap: anywhere; }
 				.sf-tracking-history { margin-top: 8px; }
-				.sf-tracking-history > summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
+				.sf-tracking-history > summary, .sf-waybill-replace > summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
 				.sf-tracking-history[open] > summary { margin-bottom: 6px; }
 				.sf-waybill-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 				.sf-waybill-hint { margin: 4px 0 0; flex: 1 1 100%; }
@@ -1801,7 +1875,7 @@ frappe.ui.form.on("Shipment", {
 		`);
 		if (show_details) {
 			frm.events.sf_mount_details(frm, $host.find("[data-sf-details]"), {
-				stored: { ...stored, product_name: selected_name, total_weight: stored.total_weight || frm.doc.total_weight || 0.1 },
+				stored: { ...stored, product_name: selected_name, total_weight: stored.total_weight || frm.doc.total_weight },
 				sender, receiver, products, locked, sender_locked: senderLocked,
 			});
 		}
@@ -1810,11 +1884,7 @@ frappe.ui.form.on("Shipment", {
 		});
 		$host.find("[data-sf-action]").on("click", function () {
 			const action = this.getAttribute("data-sf-action");
-			if (action === "print") {
-				frm.events.sf_print(frm);
-			} else if (action === "dispatch") {
-				frm.events.sf_dispatch(frm);
-			} else if (action === "track") {
+			if (action === "track") {
 				frm.events.sf_track(frm);
 			} else if (action === "freight") {
 				frm.events.sf_freight(frm);
@@ -1826,21 +1896,31 @@ frappe.ui.form.on("Shipment", {
 				frm.events.sf_submit_waybill_replacement(frm);
 				} else if (action === "cancel-replacement-edit") {
 					frm.events.sf_cancel_waybill_replacement_edit(frm);
+				} else if (action === "release") {
+					frm.events.sf_release_booking(frm);
 				} else if (action === "refresh") {
 					frm.reload_doc();
 				}
 		});
 		$host.find("[data-sf-existing-waybill]").on("input", function () {
 			frm._sf_existing_waybill = this.value;
+			frm.events.sf_stash_form(frm);
+			if (!frm.is_new() && !frm.is_dirty()) frm.dirty();
 		});
 		$host.find("[data-sf-entry-mode]").on("click", function () {
 			const mode = this.getAttribute("data-sf-entry-mode");
-			frm._sf_entry_mode = mode;
+			if (mode === frm._sf_entry_mode) return;
 			if (mode === "create") {
 				frm._sf_existing_waybill = "";
 			}
+			// Read the open form before it is replaced, then record the choice with it.
+			const form = frm.events.sf_read_form(frm);
+			frm._sf_entry_mode = form.entry_mode = mode;
+			if (mode === "create") form.existing_waybill = "";
+			frm.doc.sf_form_json = JSON.stringify(form);
+			if (!frm.is_new() && !frm.is_dirty()) frm.dirty();
 			frm.events.sf_render_form(frm, frm._sf_data);
-			frm.events.sf_add_order_button(frm);
+			frm.events.sf_show_next_step(frm);
 		});
 		if (show_details) {
 			frm.events.sf_bind_country(frm, "j", sender.country, senderLocked);
@@ -1849,6 +1929,8 @@ frappe.ui.form.on("Shipment", {
 		if (booked) {
 			frm.events.sf_load_waybill_replacement(frm);
 		}
+		if (booking_pending) frm.events.sf_wait_for_booking(frm);
+		else frm._sf_booking_checks = 0;
 	},
 
 	sf_bind_country(frm, prefix, country, locked) {
@@ -1858,6 +1940,8 @@ frappe.ui.form.on("Shipment", {
 		if (!$country.length) {
 			return;
 		}
+		// The country is readable at once, not only after the list has arrived.
+		if (country) $country.empty().append($("<option></option>").attr("value", country).text(country)).val(country);
 		frm.events.sf_form_lookup(frm, `${prefix}:country`, {
 			method: "erpnext_shipping.sf_international.shipping.list_sf_countries",
 			callback(r) {
@@ -1887,6 +1971,8 @@ frappe.ui.form.on("Shipment", {
 			frm.events.sf_load_regions(frm, prefix, this.value, "");
 		});
 		$host.find(`[data-sf-${prefix}-province]`).on("change", function () {
+			// Only a province picked from SF's own list has its own list of cities.
+			if (!$host.find(`#sf-${prefix}-province-list option`).length) return;
 			$host.find(`[data-sf-${prefix}-city]`).val("");
 			const code = $country.val();
 			frm.events.sf_load_regions(frm, prefix, code, this.value);
@@ -1953,6 +2039,7 @@ frappe.ui.form.on("Shipment", {
 						["county", row.county], ["postcode", row.post_code]]) {
 						if (value) frm.events.sf_set_input(frm, `${prefix}-${key}`, value);
 					}
+					frm.events.sf_stash_form(frm);
 					frm.events.sf_schedule_estimate(frm);
 					if (row.country) {
 						frm.events.sf_load_regions(frm, prefix, row.country, row.province);
@@ -2005,8 +2092,9 @@ frappe.ui.form.on("Shipment", {
 
 	sf_read_form(frm) {
 		const $host = frm.events.sf_host(frm);
-		if (!$host.find("[data-sf-product]").length) {
-			const form = frm.events.sf_saved_form(frm);
+		// A sent form is only shown, never read back over what was saved with the order.
+		if (!$host.find("[data-sf-product]").length || (frm._sf_form_locked && !frm._sf_replacement_draft)) {
+			const form = { ...frm.events.sf_saved_form(frm), ...frm.events.sf_typed_form(frm) };
 			form.existing_waybill = $host.find("[data-sf-existing-waybill]").val() ||
 				frm._sf_existing_waybill || frm.doc.shipment_id || frm.doc.awb_number || form.existing_waybill || "";
 			return form;

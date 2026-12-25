@@ -5,6 +5,8 @@ Generic Shipment fields belong to ERPNext. Existing-site ownership migration is
 separate and must preserve credentials, documents and accounting links.
 """
 
+import json
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import cint, flt
@@ -28,6 +30,7 @@ def sync_metadata():
     ensure_create_label_section_labels()
     ensure_sf_shipment_metadata()
     ensure_optional_pickup_address()
+    ensure_logistics_section()
 
 
 def get_custom_fields():
@@ -53,7 +56,7 @@ def ensure_create_label_section_labels():
 		frappe.db.set_value(
 			"Custom Field",
 			"Shipment-sf_actions_section",
-			{"insert_after": "tracking_status_info", "hidden": 0, "label": " "},
+			{"insert_after": "tracking_status_info", "hidden": 0, "label": ""},
 			update_modified=False,
 		)
 	if frappe.db.exists("Custom Field", "Shipment-sf_actions_html"):
@@ -118,6 +121,42 @@ def ensure_optional_pickup_address():
 		("mandatory_depends_on", 'eval:doc.service_provider !== "顺丰国际"', "Data"),
 	):
 		make_property_setter("Shipment", "pickup_address_name", prop, value, fieldtype, validate_fields_for_doctype=False)
+	frappe.clear_cache(doctype="Shipment")
+
+
+LOGISTICS_FIELDS = (
+	"shipment_information_section", "service_provider", "sf_logistics_column", "status",
+	"sf_actions_section", "sf_actions_html",
+)
+
+
+def ensure_logistics_section():
+	"""One 物流 section at the top of Shipment: the carrier, its status, and the carrier's own form below them.
+
+	Uses the property setters Customize Form writes, so it can be changed or reset there.
+	"""
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	names = [field.fieldname for field in frappe.get_meta("Shipment", cached=False).fields]
+	if any(name not in names for name in LOGISTICS_FIELDS):
+		return
+	start = names.index("shipment_information_section")
+	rest = [name for name in names[start:] if name not in LOGISTICS_FIELDS]
+	before = [name for name in names[:start] if name not in LOGISTICS_FIELDS]
+	# Already first: a later Customize Form arrangement of the other fields is kept.
+	if start:
+		make_property_setter(
+			"Shipment", None, "field_order", json.dumps([*LOGISTICS_FIELDS, *rest, *before]), "Data",
+			for_doctype=True, validate_fields_for_doctype=False,
+		)
+	for fieldname, prop, value, fieldtype in (
+		("shipment_information_section", "label", "Logistics", "Data"),
+		("shipment_information_section", "hide_border", "1", "Check"),
+		("manual_shipping_end", "label", " ", "Data"),
+		("manual_shipping_end", "hide_border", "1", "Check"),
+	):
+		if fieldname in names:
+			make_property_setter("Shipment", fieldname, prop, value, fieldtype, validate_fields_for_doctype=False)
 	frappe.clear_cache(doctype="Shipment")
 
 

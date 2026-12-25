@@ -49,7 +49,7 @@ class DeliveryNoteDefaults(unittest.TestCase):
 		for extra in (Doc(item_code="TIP"), Doc(item_code="TIP", total_weight=5, weight_uom="Box")):
 			self.items[1:] = [extra]
 			self.assertEqual(self.shipping._net_weight_kg(["DN-1"]), 0)
-			self.assertEqual(self.defaults()["form"]["total_weight"], 0.1)
+			self.assertIsNone(self.defaults()["form"]["total_weight"])
 
 
 if __name__ == "__main__":

@@ -73,13 +73,13 @@ function harness() {
 	vm.runInContext(source, context);
 	const frm = {
 		doc: { doctype: "Shipment", name: "SHIP-1", service_provider: "SF International" },
-		is_new: () => false,
+		is_new: () => false, is_dirty: () => false, remove_custom_button() {},
 		layout: { wrapper: host }, fields_dict: {},
 		events: {
 			...events,
 			sf_host: () => host,
 			sf_prepare_section() {}, sf_replace_tools() {},
-			sf_paint_status() {}, sf_add_order_button() {}, sf_add_interception_buttons() {}, sf_add_freight_accounting_buttons() {},
+			sf_paint_status() {}, sf_show_next_step() {}, sf_add_interception_buttons() {}, sf_add_freight_accounting_buttons() {},
 			sf_replacement_edit_guard() {}, sf_transport_html: () => "",
 			sf_render_form(frm, data) { frm.rendered = data; },
 		},
@@ -111,7 +111,7 @@ test("a late country response after leaving does not start region requests", () 
 	h.events.on_hide(h.frm);
 	h.requests[0].options.callback({ message: [{ code: "US", name: "United States" }] });
 	assert.equal(h.requests.length, 1);
-	assert.equal(h.field("[data-sf-d-country]").children.length, 0);
+	assert.equal(h.field("[data-sf-d-country]").children.length, 1, "only the saved country, readable before the list arrives");
 });
 
 test("form refresh, direct re-render, and carrier clear cancel outstanding reads", () => {

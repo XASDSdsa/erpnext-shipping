@@ -77,3 +77,12 @@ migration; it must not run old SF business repairs or blind app uninstall.
 The shipping settings sidebar links to SF International Settings. Future
 carriers should register their own module, adapter and fields through the same
 native hooks, without importing or modifying this SF implementation.
+
+## Shipment page
+
+`install.ensure_logistics_section` puts one Logistics section first on Shipment (a `field_order` property setter, so Customize Form can change or reset it): carrier, status, then the SF form. Run `install.sync_metadata` once after updating.
+
+- One next step is offered at a time: Place SF Order, then Submit, then Print Label and Ship.
+- Typed values are kept in `sf_form_json` on the unsaved document. State on `frm` is cleared per document (`sf_reset_for_doc`), because Frappe reuses one form object for every Shipment.
+- An unknown weight stays empty and an order without one is refused.
+- When SF gives no answer, `waybill.release_unanswered_booking` reopens the draft after the user has checked SF's site.

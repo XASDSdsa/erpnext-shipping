@@ -754,6 +754,10 @@ def _booking_form_with_defaults(defaults, saved, products):
 		elif meaningful(value):
 			form[key] = value
 
+	# A weight left empty stays empty: the parcel row's placeholder is not a measurement.
+	if "total_weight" in saved and flt(saved.get("total_weight")) <= 0:
+		form["total_weight"] = None
+
 	# A saved name alone must not acquire a different product's default code.
 	code = str(saved.get("product_code") or "").strip()
 	name = str(saved.get("product_name") or "").strip()
@@ -1253,7 +1257,8 @@ def get_sf_form_defaults(
 	form = {
 		"product_code": DEFAULT_PRODUCT_CODE,
 		"product_name": DEFAULT_PRODUCT_NAME,
-		"total_weight": flt(total_weight) or _net_weight_kg(delivery_notes) or 0.1,
+		# No guess: SF charges by weight, so an unknown one is left for the user to fill in.
+		"total_weight": flt(total_weight) or _net_weight_kg(delivery_notes) or None,
 		"parcel_quantity": 1,
 		"sender": sender,
 		"receiver": receiver,
@@ -3156,6 +3161,8 @@ def place_sf_order(shipment: str):
 	validate_shipment_delivery_notes(doc)
 	_require_submitted_delivery_note(doc)
 	form = _booking_form_for_doc(doc)
+	if flt(form.get("total_weight")) <= 0:
+		frappe.throw(_("Please fill {0}").format(_("Weight (kg)")))
 	# Everything the worker would refuse is said here, while the user is still looking at the form.
 	_create_order_body_from_form(doc, form)
 	_queue_sf_initial_booking(doc, form)

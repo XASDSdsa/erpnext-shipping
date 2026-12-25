@@ -1236,6 +1236,24 @@ class WaybillLifecycleTests(unittest.TestCase):
 		self.assertTrue(resolved["retryable"])
 		self.assertEqual(self.store.by_name[failed["record"]].creation_uncertain, 0)
 
+	def test_an_unanswered_first_order_reopens_only_after_a_check_and_never_over_a_known_order(self):
+		parent = self.store.shipment = shipment(
+			docstatus=0, shipment_id="", awb_number="", sf_active_waybill_record="", sf_waybill_replacement_status="",
+		)
+		self.store.records, self.store.by_name = [], {}
+		record = self.mod.begin_initial_booking_attempt(parent, {"receiver": {}})
+		self.mod.fail_initial_booking_attempt(parent, record, TimeoutError("no answer"))
+		with self.assertRaises(ValidationError):
+			self.mod.release_unanswered_booking(parent.name, "ok")
+		self.assertEqual(parent.sf_waybill_pending_record, record.name)
+		record.order_id = "9"
+		with self.assertRaisesRegex(ValidationError, "已经返回过单号"):
+			self.mod.release_unanswered_booking(parent.name, "后台没有这一单")
+		record.order_id = ""
+		self.mod.release_unanswered_booking(parent.name, "后台没有这一单")
+		self.assertEqual((parent.sf_waybill_pending_record, parent.sf_waybill_replacement_status), ("", ""))
+		self.assertIsNotNone(self.mod.begin_initial_booking_attempt(parent, {"receiver": {}}))
+
 	def test_tracking_response_for_another_waybill_is_not_written_to_history(self):
 		before = list(self.old.updates)
 		result = self.mod.sync_tracking(self.store.shipment, {

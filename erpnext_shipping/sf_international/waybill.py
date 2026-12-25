@@ -1113,6 +1113,29 @@ def resolve_failed_replacement(shipment, waybill_record, note):
 
 
 @frappe.whitelist(methods=["POST"])
+def release_unanswered_booking(shipment, note):
+	"""Reopen a draft whose first order got no answer, once the user has looked it up at SF. The attempt is kept."""
+	doc = frappe.get_doc("Shipment", shipment, for_update=True)
+	doc.check_permission("write")
+	name = str(doc.get("sf_waybill_pending_record") or "").strip()
+	if cint(doc.docstatus) != 0 or _waybill(doc) or not name:
+		frappe.throw("这张运单没有等待核实的下单。")
+	record = _record_for_shipment(doc, name, for_update=True)
+	if record.replacement_status != UNCERTAIN_CREATION_STATUS or not cint(record.get("creation_uncertain")):
+		frappe.throw("这张运单没有等待核实的下单。")
+	if _has_external_order(record):
+		frappe.throw("顺丰已经返回过单号或订单号，不能重新下单。请用这个单号，或先在顺丰取消。")
+	note = str(note or "").strip()
+	if len("".join(note.split())) < 4:
+		frappe.throw("请写明在顺丰后台查到的结果（至少四个字）。")
+	_set(record, {"creation_uncertain": 0, "replacement_feedback": note[:2000], "replacement_feedback_at": now_datetime()})
+	_set_parent(doc, {
+		"sf_waybill_replacement_status": "", "sf_waybill_replacement_note": "", "sf_waybill_pending_record": "",
+	})
+	return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
 def record_replacement_feedback(shipment, waybill_record, status, note):
 	shipment = _shipment(shipment)
 	record = _record_for_shipment(shipment, waybill_record, for_update=True)

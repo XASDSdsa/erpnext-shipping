@@ -104,9 +104,12 @@ Item,物料
 Amount,金额
 Warehouse,仓库
 Parcel,包裹
-SF waybill creation is in progress. Refresh this Shipment after the background task finishes.,顺丰面单正在后台创建，任务完成后请刷新此出库单。
-SF waybill creation needs verification. Check the waybill history before retrying.,顺丰面单创建结果需要核实，请先查看面单历史后再重试。
-SF waybill creation failed,顺丰面单创建失败
+SF is creating the waybill. The number appears here by itself.,顺丰正在出单号，出来后会自动显示在这里，不用刷新。
+"SF did not answer, so the order may or may not exist.",顺丰没有回话，这一单可能下成了，也可能没下成。
+"Look for this order on SF's own site first. Then reopen this form: order again if it is not there, or enter its number under Use existing SF waybill.",先到顺丰后台查有没有这一单，再点下面按钮重新打开表单：没有就重新下单；有就选「已有顺丰运单号」，把单号填进来。
+"Checked at SF, reopen the form",已在顺丰查过，重新打开表单
+What SF's site shows for this order,在顺丰后台查到的结果
+SF refused this order: {0},顺丰没有收这一单：{0}
 Refresh Shipment,刷新出库单
 Existing SF Waybill,已有顺丰运单号
 SF waybill {0} is already on shipment {1}.,顺丰运单号 {0} 已挂在运单 {1} 上。
@@ -336,3 +339,9 @@ This shipment already has an SF waybill.,这张运单已经有顺丰单号了。
 Customs Declaration,海关申报
 Total Declared Value,申报总价值
 Product Type,产品类型
+Logistics,物流
+"SF waybill {0} is ready. Submit, then print the label.",已拿到顺丰单号 {0}。点右上角「提交」，然后打印面单。
+"SF does not know this postcode. Check it, or fill in the state and city yourself.",顺丰查不到这个邮编，请核对，或自己填省州和城市。
+Pickup and Delivery Details,提货和收货信息
+No Shipment has been created. Use Create > Shipment and select a carrier on the Shipment.,还没有运单。点右上角「创建 → 运单」，再选服务商。
+"This Shipment is already submitted with a waybill, so its carrier cannot be changed.",这张运单已经提交并有单号，不能再改服务商。
