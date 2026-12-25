@@ -41,7 +41,7 @@ Other carriers always need a pickup address.
 ## From the Delivery Note
 
 Use ERPNext's own **Create > Shipment** and choose 顺丰国际 as the service provider. An empty Description of Content and
-the net weight in Kg are filled from the Delivery Note. Packaging is not included, and 0.1 Kg is used when a stock item
+the net weight in Kg are filled from the Delivery Note. Packaging is not included, and the weight is left empty when a stock item
 has no weight.
 
 ## Ordering
